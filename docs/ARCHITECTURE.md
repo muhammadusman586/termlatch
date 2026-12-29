@@ -4,14 +4,14 @@ Agreed on 29 December 2026 after two debate rounds between Claude and GPT, backe
 
 ## Parts
 
-| Part       | Choice                                                                                      |
-| ---------- | ------------------------------------------------------------------------------------------- |
-| Language   | TypeScript, pnpm workspace, Node 24                                                         |
-| Agent      | Command-line program, `node-pty`, always starts a new shell                                 |
-| Terminal   | `@xterm/xterm` 6 in the browser, `@xterm/headless` 6 on the agent                           |
-| Connection | WebRTC data channel, `node-datachannel` 0.33.7 provisionally, `werift` as fallback          |
-| Pairing    | `jose` 6.3.1                                                                                |
-| Signalling | Cloudflare Durable Object per room, behind a small interface; a local Node server for tests |
+| Part       | Choice                                                                                  |
+| ---------- | --------------------------------------------------------------------------------------- |
+| Language   | TypeScript, pnpm workspace, Node 24                                                     |
+| Agent      | Command-line program, `node-pty`, always starts a new shell                             |
+| Terminal   | `@xterm/xterm` 6 in the browser, `@xterm/headless` 6 on the agent                       |
+| Connection | WebRTC data channel, `node-datachannel` 0.33.7 provisionally, `werift` as fallback      |
+| Pairing    | `jose` 6.3.1                                                                            |
+| Signalling | One Cloudflare Durable Object for the phone trial, one in-memory state machine per room |
 
 M0 uses a WebSocket on `127.0.0.1` instead of WebRTC. The terminal page talks to a transport interface so the connection can change without changing the page. STUN comes first. A TURN relay is planned and tested in M2; this `node-datachannel` build rejects TURN over TCP and TLS on the agent side.
 
