@@ -1,0 +1,39 @@
+
+chromium agent bindAddress=unset (agent pid 58351)
+  node[58351] UDP *:64594
+  chrome-headless-shell[58358] UDP *:5353
+  chrome-headless-shell[58358] UDP *:5353
+  chrome-headless-shell[58358] UDP *:5353
+  chrome-headless-shell[58358] UDP *:5353
+  chrome-headless-shell[58358] UDP *:5353
+  chrome-headless-shell[58358] UDP *:5353
+  chrome-headless-shell[58358] UDP *:5353
+  chrome-headless-shell[58358] UDP *:5353
+  chrome-headless-shell[58358] UDP *:51706
+  chrome-headless-shell[58358] UDP *:59487
+
+chromium agent bindAddress=127.0.0.1 (agent pid 58351)
+  node[58351] UDP 127.0.0.1:50296
+  chrome-headless-shell[58397] UDP *:5353
+  chrome-headless-shell[58397] UDP *:5353
+  chrome-headless-shell[58397] UDP *:5353
+  chrome-headless-shell[58397] UDP *:5353
+  chrome-headless-shell[58397] UDP *:5353
+  chrome-headless-shell[58397] UDP *:5353
+  chrome-headless-shell[58397] UDP *:5353
+  chrome-headless-shell[58397] UDP *:5353
+  chrome-headless-shell[58397] UDP *:50920
+  chrome-headless-shell[58397] UDP *:65137
+
+webkit agent bindAddress=unset (agent pid 58351)
+  node[58351] UDP *:50721
+  com.apple.WebKit.Networking.Dev[58425] UDP *:59363
+  com.apple.WebKit.Networking.Dev[58425] UDP *:52851
+  com.apple.WebKit.Networking.Dev[58425] UDP 192.168.11.125:59363->192.168.11.125:50721
+
+webkit agent bindAddress=127.0.0.1 (agent pid 58351)
+  node[58351] UDP 127.0.0.1:61484
+  com.apple.WebKit.Networking.Dev[58488] UDP *:57336
+  com.apple.WebKit.Networking.Dev[58488] UDP *:63222
+  com.apple.WebKit.Networking.Dev[58488] UDP 127.0.0.1:57336->127.0.0.1:61484
+  com.apple.WebKit.Networking.Dev[58488] UDP 192.168.11.125:57336->127.0.0.1:61484

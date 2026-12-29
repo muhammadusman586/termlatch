@@ -1,0 +1,66 @@
+[
+  {
+    "browser": "chromium",
+    "browserVersion": "161.0.8219.4",
+    "agentBind": "127.0.0.1",
+    "connections": 100,
+    "passed": 100,
+    "failed": 0,
+    "failures": [],
+    "gatherMsMedian": 126,
+    "gatherMsMax": 165,
+    "openMsMedian": 183,
+    "openMsMax": 243,
+    "agentAddresses": [
+      "127.0.0.1"
+    ]
+  },
+  {
+    "browser": "chromium",
+    "browserVersion": "161.0.8219.4",
+    "agentBind": "all interfaces",
+    "connections": 100,
+    "passed": 100,
+    "failed": 0,
+    "failures": [],
+    "gatherMsMedian": 125,
+    "gatherMsMax": 133,
+    "openMsMedian": 184,
+    "openMsMax": 318,
+    "agentAddresses": [
+      "192.168.11.125"
+    ]
+  },
+  {
+    "browser": "webkit",
+    "browserVersion": "27.2",
+    "agentBind": "127.0.0.1",
+    "connections": 100,
+    "passed": 100,
+    "failed": 0,
+    "failures": [],
+    "gatherMsMedian": 137,
+    "gatherMsMax": 245,
+    "openMsMedian": 191,
+    "openMsMax": 371,
+    "agentAddresses": [
+      "127.0.0.1"
+    ]
+  },
+  {
+    "browser": "webkit",
+    "browserVersion": "27.2",
+    "agentBind": "all interfaces",
+    "connections": 100,
+    "passed": 100,
+    "failed": 0,
+    "failures": [],
+    "gatherMsMedian": 136,
+    "gatherMsMax": 236,
+    "openMsMedian": 196,
+    "openMsMax": 337,
+    "agentAddresses": [
+      "192.168.11.125"
+    ]
+  }
+]

@@ -1,0 +1,37 @@
+name: macOS install
+
+on:
+  pull_request:
+    paths:
+      - "apps/agent/src/shell.ts"
+      - "apps/agent/package.json"
+      - "scripts/check-macos-install.mjs"
+      - ".github/workflows/macos-install.yml"
+      - "package.json"
+      - "pnpm-workspace.yaml"
+      - ".npmrc"
+      - ".nvmrc"
+      - "patches/node-pty*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-install-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    runs-on: macos-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/check-macos-install.mjs

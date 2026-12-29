@@ -1,0 +1,15 @@
+{
+  "name": "@termlatch/webrtc-check",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "stability": "node --disable-warning=ExperimentalWarning src/stability.ts",
+    "sockets": "node --disable-warning=ExperimentalWarning src/sockets.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "node-datachannel": "0.33.7",
+    "playwright-core": "1.66.1"
+  }
+}
