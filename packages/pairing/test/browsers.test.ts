@@ -1,3 +1,4 @@
+import { returnCases } from "./returns.ts";
 import { readFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join as pathJoin } from "node:path";
 import { tmpdir } from "node:os";
@@ -73,6 +74,7 @@ async function invite(origin: string, prompt: Prompt) {
 describe.each(["chromium", "webkit"] as const)("%s pairing", (name) => {
   const engine = name === "webkit" ? webkit : chromium;
   let browser: Browser;
+  returnCases(() => browser);
   let runtime: Awaited<ReturnType<typeof local>>;
   beforeAll(async () => {
     runtime = await local();
