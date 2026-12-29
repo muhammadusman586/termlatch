@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { MAX_FRAME_BYTES } from "@termlatch/protocol";
 import { PROMPT_TEXT, launchAgent, type Agent } from "./support/agent.ts";
-import { browserNames, expectPage, title, useBrowser } from "./support/browsers.ts";
+import { browserNames, expectScene, useBrowser } from "./support/browsers.ts";
 import { connect, rawBytes, rawGet, waitUntil } from "./support/client.ts";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -392,26 +392,26 @@ describe.each(browserNames)("%s: attack from another web page", (name) => {
     const agent = await launchAgent();
     const page = await browsers.page();
     await page.goto(`http://${agent.host}/`);
-    await expectPage(title(page)).toHaveText("No link");
+    await expectScene(page, "missing");
     await page.goto(`http://${agent.host}/#${agent.token.slice(0, 20)}`);
-    await expectPage(title(page)).toHaveText("No link");
+    await expectScene(page, "missing");
     await page.goto(`http://${agent.host}/#${wrongToken}`);
-    await expectPage(title(page)).toHaveText("Connection lost");
+    await expectScene(page, "refused");
     await expectUntouched(agent);
     await expectStillUsable(agent);
   });
 
-  it("shows a wrong token as a lost connection and a reused link as lost too", async () => {
+  it("shows a wrong token and a reused link as a link that no longer works", async () => {
     const agent = await launchAgent();
     const page = await browsers.page();
     await page.goto(agent.link);
     await agent.approve("type");
-    await expectPage(title(page)).toHaveText("Connected");
+    await expectScene(page, "typing");
     const second = await browsers.page();
     await second.goto(agent.link);
-    await expectPage(title(second)).toHaveText("Connection lost");
+    await expectScene(second, "refused");
     expect(agent.promptCount()).toBe(1);
-    await expectPage(title(page)).toHaveText("Connected");
+    await expectScene(page, "typing");
   });
 
   it("does not leak the link through a reload or the history", async () => {
@@ -419,7 +419,7 @@ describe.each(browserNames)("%s: attack from another web page", (name) => {
     const page = await browsers.page();
     await page.goto(agent.link);
     await agent.approve("view");
-    await expectPage(title(page)).toHaveText("Connected, view only");
+    await expectScene(page, "looking");
     expect(
       await page.evaluate(() => [location.href, history.length, document.referrer]),
     ).toEqual([`http://${agent.host}/`, expect.any(Number), ""]);

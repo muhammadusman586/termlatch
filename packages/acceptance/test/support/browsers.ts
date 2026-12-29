@@ -8,7 +8,9 @@ import {
 } from "@playwright/test";
 import { afterAll, beforeAll, onTestFinished } from "vitest";
 
-export { expect as expectPage } from "@playwright/test";
+import { expect } from "@playwright/test";
+
+export { expect as expectPage };
 
 export const browserNames = ["chromium", "webkit", "firefox"] as const;
 export type BrowserName = (typeof browserNames)[number];
@@ -33,6 +35,20 @@ export function useBrowser(name: BrowserName) {
   };
 }
 
-export const title = (page: Page) => page.locator("#title");
-export const detail = (page: Page) => page.locator("#detail");
+export type Scene =
+  | "connecting"
+  | "waiting"
+  | "denied"
+  | "refused"
+  | "missing"
+  | "typing"
+  | "holding"
+  | "looking"
+  | "ended"
+  | "left"
+  | "lost";
+
+export const expectScene = (page: Page, scene: Scene, timeout = 5000) =>
+  expect(page.locator("html")).toHaveAttribute("data-scene", scene, { timeout });
+export const panel = (page: Page) => page.locator("#panel-text");
 export const rows = (page: Page) => page.locator(".xterm-rows");

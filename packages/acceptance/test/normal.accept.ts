@@ -5,10 +5,10 @@ import { describe, expect, it } from "vitest";
 import { alive, launchAgent, listeners } from "./support/agent.ts";
 import {
   browserNames,
-  detail,
+  expectScene,
+  panel,
   expectPage,
   rows,
-  title,
   useBrowser,
 } from "./support/browsers.ts";
 import { waitUntil } from "./support/client.ts";
@@ -34,14 +34,13 @@ describe.each(browserNames)("%s: normal use", (name) => {
       requests.push(request.url(), JSON.stringify(request.headers())),
     );
     await page.goto(agent.link);
-    await expectPage(title(page)).toHaveText("Waiting for approval");
+    await expectScene(page, "waiting");
     await agent.waitFor("Allow access to a new shell?");
     expect(agent.shellPids()).toEqual([]);
     expect(page.url()).toBe(`http://${agent.host}/`);
 
     await agent.approve("type");
-    await expectPage(title(page)).toHaveText("Connected");
-    await expectPage(detail(page)).toHaveText("You can type.");
+    await expectScene(page, "typing");
     expect(agent.shellPids()).toHaveLength(1);
 
     await page.keyboard.type("echo sum-$((20+22))");
@@ -64,7 +63,7 @@ describe.each(browserNames)("%s: normal use", (name) => {
     const page = await browsers.page();
     await page.goto(agent.link);
     await agent.approve("type");
-    await expectPage(title(page)).toHaveText("Connected");
+    await expectScene(page, "typing");
 
     await page.keyboard.type("printf '%s' ");
     await page.keyboard.insertText("'é 漢字 👋'");
@@ -107,7 +106,7 @@ describe.each(browserNames)("%s: normal use", (name) => {
     const page = await browsers.page();
     await page.goto(agent.link);
     await agent.approve("type");
-    await expectPage(title(page)).toHaveText("Connected");
+    await expectScene(page, "typing");
     await page.keyboard.type("seq 1 400000; echo end-$((6*7))");
     await page.keyboard.press("Enter");
     await expectPage(rows(page)).toContainText("end-42", { timeout: 40_000 });
@@ -122,7 +121,7 @@ describe.each(browserNames)("%s: normal use", (name) => {
     const page = await browsers.page();
     await page.goto(agent.link);
     await agent.approve("type");
-    await expectPage(title(page)).toHaveText("Connected");
+    await expectScene(page, "typing");
     await page.keyboard.type("sleep 31338");
     await page.keyboard.press("Enter");
     await expect.poll(() => running("sleep 31338")).toBe(true);
@@ -131,7 +130,7 @@ describe.each(browserNames)("%s: normal use", (name) => {
 
     const started = Date.now();
     agent.write("\u0003");
-    await expectPage(title(page)).toHaveText("Connection lost", { timeout: 3000 });
+    await expectScene(page, "lost", 3000);
     expect(Date.now() - started).toBeLessThan(3000);
     await agent.exited;
     expect(await waitUntil(() => !alive(shells[0]!), 3000)).toBe(true);
@@ -149,7 +148,7 @@ describe.each(browserNames)("%s: normal use", (name) => {
     const page = await browsers.page();
     await page.goto(agent.link);
     await agent.approve("type");
-    await expectPage(title(page)).toHaveText("Connected");
+    await expectScene(page, "typing");
     const shells = agent.shellPids();
     await page.close();
     await Promise.race([agent.exited, sleep(5000)]);
@@ -162,11 +161,11 @@ describe.each(browserNames)("%s: normal use", (name) => {
     const page = await browsers.page();
     await page.goto(agent.link);
     await agent.approve("type");
-    await expectPage(title(page)).toHaveText("Connected");
+    await expectScene(page, "typing");
     await page.keyboard.type("exit 3");
     await page.keyboard.press("Enter");
-    await expectPage(title(page)).toHaveText("Ended");
-    await expectPage(detail(page)).toContainText("exited with code 3");
+    await expectScene(page, "ended");
+    await expectPage(panel(page)).toContainText("exited with code 3");
     await Promise.race([agent.exited, sleep(5000)]);
     expect(agent.hasExited()).toBe(true);
   });
@@ -176,7 +175,7 @@ describe.each(browserNames)("%s: normal use", (name) => {
     const page = await browsers.page();
     await page.goto(agent.link);
     await agent.deny();
-    await expectPage(title(page)).toHaveText("Not allowed");
+    await expectScene(page, "denied");
     expect(agent.shellPids()).toEqual([]);
     await Promise.race([agent.exited, sleep(5000)]);
     expect(agent.hasExited()).toBe(true);
@@ -187,7 +186,7 @@ describe.each(browserNames)("%s: normal use", (name) => {
     const page = await browsers.page();
     await page.goto(agent.link);
     await agent.approve("view");
-    await expectPage(title(page)).toHaveText("Connected, view only");
+    await expectScene(page, "looking");
     await expectPage(rows(page)).toContainText("ready>");
     await page.locator(".xterm-screen").click();
     await page.keyboard.type("echo viewer > viewer.txt");
