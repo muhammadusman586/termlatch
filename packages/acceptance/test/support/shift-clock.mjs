@@ -18,6 +18,7 @@ globalThis.clearTimeout = (timer) => {
 };
 process.on("SIGUSR2", () => {
   shift += 301_000;
+  if (!process.env.SHIFT_TIMERS) return;
   for (const [timer, { run, due }] of [...timers]) {
     if (due > Date.now() || !timers.has(timer)) continue;
     realClear(timer);

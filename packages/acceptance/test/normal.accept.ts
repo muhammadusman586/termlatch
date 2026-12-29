@@ -139,7 +139,7 @@ describe.each(browserNames)("%s: normal use", (name) => {
   });
 
   it("ends the agent and the shell a minute after the page is closed", async () => {
-    const agent = await launchAgent({ shiftable: true });
+    const agent = await launchAgent({ shiftable: true, env: { SHIFT_TIMERS: "1" } });
     const page = await browsers.page();
     await page.goto(agent.link);
     await agent.approve("type");
