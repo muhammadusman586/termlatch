@@ -845,7 +845,7 @@ main p {
 
 .end {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: 1fr minmax(0, min(34vw, 62vh));
   align-items: center;
   gap: 4vw;
   padding: 16vh 7vw 12vh 4vw;
@@ -859,7 +859,7 @@ main p {
   white-space: nowrap;
 }
 .spiral {
-  width: min(34vw, 62vh);
+  width: 100%;
   aspect-ratio: 1;
 }
 footer {

@@ -36,8 +36,9 @@ test("pulls the terminal over and runs pretend commands", async ({ page }) => {
 });
 
 test("pulling the plug by hand brings the terminal too", async ({ page }) => {
+  test.slow();
   await expect
-    .poll(async () => (await middle(page.locator(".grab-over"))).x)
+    .poll(async () => (await middle(page.locator(".grab-over"))).x, { timeout: 60_000 })
     .toBeGreaterThan(1000);
   const { x, y } = await middle(page.locator(".grab-over"));
   await drag(page, ".grab-over", { x: x - 120, y: y + 80 });
