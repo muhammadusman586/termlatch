@@ -13,6 +13,13 @@ pnpm install
 pnpm check
 ```
 
+Browser tests for the page run in Chromium, Firefox and WebKit against a fake agent:
+
+```sh
+pnpm --filter @termlatch/web exec playwright install
+pnpm --filter @termlatch/web test:browser
+```
+
 ## Layout
 
 - `packages/protocol`: messages shared by both sides, with strict validation
