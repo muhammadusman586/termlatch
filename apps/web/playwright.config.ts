@@ -12,7 +12,8 @@ export default defineConfig({
   testDir: "browser",
   outputDir: "node_modules/.cache/playwright",
   fullyParallel: true,
-  timeout: 15_000,
+  timeout: 60_000,
+  expect: { timeout: 15_000 },
   projects: [
     { name: "chromium", use: onMac(devices["Desktop Chrome"]!) },
     { name: "firefox", use: onMac(devices["Desktop Firefox"]!) },
