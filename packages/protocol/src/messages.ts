@@ -3,6 +3,7 @@ import { MAX_COLS, MAX_FRAME_BYTES, MAX_ROWS, PROTOCOL_VERSION } from "./limits.
 
 const counter = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const epoch = z.number().int().min(1).max(0xffffffff);
+const token = z.string().regex(/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/);
 const size = {
   cols: z.number().int().min(1).max(MAX_COLS),
   rows: z.number().int().min(1).max(MAX_ROWS),
@@ -16,6 +17,21 @@ export const clientMessageSchema = z.discriminatedUnion("t", [
     v: z.literal(PROTOCOL_VERSION),
     method: z.literal("loopback"),
     invite: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+    resumeKey: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{87}$/)
+      .optional(),
+  }),
+  z.strictObject({
+    t: z.literal("resume"),
+    v: z.literal(PROTOCOL_VERSION),
+    ticket: token,
+    seq: counter.nullable(),
+  }),
+  z.strictObject({ t: z.literal("leave"), epoch }),
+  z.strictObject({
+    t: z.literal("proof"),
+    signature: z.string().regex(/^[A-Za-z0-9_-]{85}[AQgw]$/),
   }),
   z.strictObject({ t: z.literal("resize"), epoch, ...size }),
   z.strictObject({ t: z.literal("ack"), epoch, seq: counter }),
@@ -28,6 +44,16 @@ export const agentMessageSchema = z.discriminatedUnion("t", [
     epoch,
     mode: modeSchema,
     seq: counter,
+    ...size,
+  }),
+  z.strictObject({ t: z.literal("challenge"), nonce: token }),
+  z.strictObject({ t: z.literal("ticket"), ticket: token }),
+  z.strictObject({ t: z.literal("reload-off") }),
+  z.strictObject({
+    t: z.literal("replay"),
+    epoch,
+    seq: counter,
+    through: counter,
     ...size,
   }),
   z.strictObject({ t: z.literal("denied") }),
@@ -61,4 +87,15 @@ export function parseClientMessage(text: string): ClientMessage | undefined {
 
 export function parseAgentMessage(text: string): AgentMessage | undefined {
   return parse(agentMessageSchema, text);
+}
+
+export function resumeProof(
+  origin: string,
+  nonce: string,
+  ticket: string,
+  seq: number | null,
+) {
+  return new TextEncoder().encode(
+    JSON.stringify(["termlatch-resume", PROTOCOL_VERSION, origin, nonce, ticket, seq]),
+  );
 }
