@@ -2,8 +2,11 @@ import { MAX_COLS, MAX_ROWS } from "@termlatch/protocol";
 import { FitAddon } from "@xterm/addon-fit";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { Terminal, type ITheme } from "@xterm/xterm";
+import { scrollByFinger } from "./drag.js";
+import { controlled, letters, sequence, type Key } from "./keys.js";
 import { dark, narrow } from "./media.js";
 import type { Screen, Size } from "./session.js";
+import { createSticky } from "./sticky.js";
 
 export type Use = "type" | "hold" | "view" | "wait" | "done";
 
@@ -11,6 +14,10 @@ export type TerminalView = Screen & {
   open(): void;
   use(next: Use): void;
   focus(): void;
+  press(key: Key): boolean;
+  toggleControl(): void;
+  dropControl(): void;
+  closeKeyboard(): void;
   fit(): Size | undefined;
   scrollPages(count: number): void;
   dispose(): void;
@@ -57,6 +64,7 @@ export async function loadFonts(): Promise<void> {
 export function createTerminal(
   parent: HTMLElement,
   onInput: (data: Uint8Array) => void,
+  onControl: (on: boolean) => void = () => {},
 ): TerminalView {
   const encoder = new TextEncoder();
   const fitAddon = new FitAddon();
@@ -84,7 +92,20 @@ export function createTerminal(
   terminal.onWriteParsed(() => use === "done" && showCursor());
   terminal.attachCustomKeyEventHandler(() => use === "type");
 
+  const { signal } = listeners;
+  const application = () => terminal.modes.applicationCursorKeysMode;
+  const send = (data: string) => terminal.input(data, true);
+  const sticky = createSticky({
+    parent,
+    field: () => terminal.textarea,
+    named: (key) => sequence(key, { control: true, application: application() }),
+    send,
+    onChange: onControl,
+    signal,
+  });
+
   function applyUse(): void {
+    sticky.set(false);
     terminal.options.disableStdin = ["view", "wait", "done"].includes(use);
     terminal.options.altClickMovesCursor = use === "type";
     terminal.options.theme = theme(use);
@@ -93,7 +114,8 @@ export function createTerminal(
     if (use !== "type") textarea.blur();
     textarea.disabled = use !== "type";
     if (use === "type") terminal.focus();
-    if (use === "done") showCursor();
+    if (use === "wait" || use === "done") showCursor();
+    else parent.scrollTop = 0;
   }
 
   function part(selector: string): HTMLElement | undefined {
@@ -129,12 +151,23 @@ export function createTerminal(
     parent.scrollTop = bottom - parent.clientHeight;
   }
 
+  function finger(far: number): number {
+    const screen = part(".xterm-screen");
+    if (!screen) return far;
+    const before = parent.scrollTop;
+    parent.scrollTop += far;
+    const line = screen.offsetHeight / terminal.rows;
+    const lines = Math.trunc((far - parent.scrollTop + before) / line);
+    if (lines) terminal.scrollLines(lines);
+    return far - parent.scrollTop + before - lines * line;
+  }
+
   function sendsInput(event: Event): boolean {
     if (terminal.modes.mouseTrackingMode !== "none") return true;
     return event.type === "wheel" && terminal.buffer.active.type === "alternate";
   }
 
-  const { signal } = listeners;
+  scrollByFinger(parent, finger, signal);
   for (const type of ["mousedown", "mouseup", "mousemove", "wheel"]) {
     parent.addEventListener(
       type,
@@ -166,8 +199,19 @@ export function createTerminal(
       applyUse();
     },
     focus: () => terminal.focus(),
+    press: (key) => {
+      if (use !== "type") return false;
+      const letter = sticky.take() ? letters.get(key) : undefined;
+      const plain = sequence(key, { control: false, application: application() });
+      send((letter && controlled(letter)) ?? plain);
+      return true;
+    },
+    toggleControl: () => use === "type" && sticky.toggle(),
+    dropControl: () => sticky.set(false),
+    closeKeyboard: () => terminal.textarea?.blur(),
     fit: () => {
       if (use === "view") enlarge();
+      if (use === "wait" || use === "done") showCursor();
       if (use !== "type" && use !== "hold") return undefined;
       if (terminal.options.fontSize !== smallest()) {
         terminal.options.fontSize = smallest();
@@ -178,6 +222,7 @@ export function createTerminal(
     },
     scrollPages: (count) => terminal.scrollPages(count),
     dispose: () => {
+      sticky.set(false);
       listeners.abort();
       terminal.dispose();
     },

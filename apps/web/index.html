@@ -60,6 +60,45 @@
             <h2 id="panel-title"></h2>
             <p id="panel-text"></p>
           </div>
+          <div id="keys" class="keys" role="group" aria-label="Terminal keys" hidden>
+            <button type="button" data-key="Escape" title="Escape" aria-label="Escape">
+              <span>esc</span>
+            </button>
+            <button type="button" data-key="Tab" title="Tab" aria-label="Tab">
+              <span>tab</span>
+            </button>
+            <button
+              type="button"
+              data-key="Control"
+              title="Control"
+              aria-label="Control"
+              aria-pressed="false"
+            >
+              <span>ctrl</span>
+            </button>
+            <button type="button" data-key="ArrowLeft" title="Left" aria-label="Left">
+              <span><i>←</i><b>C</b></span>
+            </button>
+            <button type="button" data-key="ArrowDown" title="Down" aria-label="Down">
+              <span><i>↓</i><b>Z</b></span>
+            </button>
+            <button type="button" data-key="ArrowUp" title="Up" aria-label="Up">
+              <span><i>↑</i><b>R</b></span>
+            </button>
+            <button type="button" data-key="ArrowRight" title="Right" aria-label="Right">
+              <span><i>→</i><b>L</b></span>
+            </button>
+            <button type="button" data-key="board" aria-label="Show keyboard">
+              <span>
+                <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+                  <rect x="2.5" y="3" width="19" height="11.5" rx="2.5" />
+                  <path d="M6.5 7h.01M10.2 7h.01M13.8 7h.01M17.5 7h.01M8 11h8" />
+                  <path class="open" d="M9 21l3-3 3 3" />
+                  <path class="shut" d="M9 18.5l3 3 3-3" />
+                </svg>
+              </span>
+            </button>
+          </div>
           <p id="note" class="note" hidden></p>
           <div class="lip">
             <div class="now">

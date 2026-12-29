@@ -261,3 +261,11 @@ test("explains a refused link", async ({ page, agent, origin }) => {
   agent.socket!.close();
   await expect(status(page)).toContainText("used already");
 });
+
+test("has no phone keys on a computer", async ({ page, agent, origin }) => {
+  await join(page, agent, origin);
+  agent.grant("type");
+  await expect(scene(page)).toHaveAttribute("data-scene", "typing");
+  await expect(page.locator("#keys")).toBeHidden();
+  expect(await page.locator("html").getAttribute("style")).toBeNull();
+});
