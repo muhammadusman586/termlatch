@@ -53,6 +53,12 @@ async function transport() {
     onclose: () => {},
     close: vi.fn(),
   };
+  const sent: string[] = [];
+  const deliver = vi.fn((data: string) => {
+    queueMicrotask(() => phone.onmessage({ data }));
+    return true;
+  });
+  let phoneLeft: () => void;
   let receive: (value: unknown) => void;
   let ready: (channel: unknown) => void;
   let gathered: (state: string) => void;
@@ -94,17 +100,19 @@ async function transport() {
           getLabel: () => "pairing",
           getProtocol: () => "",
           isOpen: () => true,
-          onClosed: vi.fn(),
+          onClosed: (callback: () => void) => {
+            phoneLeft = callback;
+          },
           onError: vi.fn(),
           bufferedAmount: () => 0,
           onMessage: (callback: typeof receive) => {
             receive = callback;
           },
           sendMessage: (data: string) => {
-            queueMicrotask(() => phone.onmessage({ data }));
-            return true;
+            sent.push(JSON.parse(data).t);
+            return deliver(data);
           },
-          close: () => phone.onclose(),
+          close: () => queueMicrotask(() => phone.onclose()),
         });
         phone.onopen();
       };
@@ -113,10 +121,10 @@ async function transport() {
   );
   vi.stubGlobal("RTCPeerConnection", browser);
   vi.stubGlobal("WebSocket", WebSocket);
-  return { browser, remote, actual };
+  return { browser, remote, actual, sent, deliver, leave: () => phoneLeft() };
 }
 
-async function setup(pageOrigin = origin) {
+async function setup(pageOrigin = origin, wrong = false) {
   const runtime = await local();
   onTestFinished(() => runtime.stop());
   sockets.origin = runtime.origin;
@@ -138,7 +146,7 @@ async function setup(pageOrigin = origin) {
     resume: vi.fn(),
   }));
   const prompt = vi.fn(async (step: string) => {
-    if (step === "code") return code.promise;
+    if (step === "code") return wrong ? "" : code.promise;
     asked.resolve();
     return mode.promise;
   });
@@ -151,14 +159,19 @@ async function setup(pageOrigin = origin) {
   vi.stubGlobal("history", { replaceState: vi.fn() });
   const granted = Promise.withResolvers<void>();
   const display = vi.fn(code.resolve);
+  const accepted = vi.fn();
+  const closed = vi.fn();
   const phone = connectTerminal(display, {
+    accepted,
     text: () => granted.resolve(),
     binary: vi.fn(),
-    close: vi.fn(),
+    close: closed,
   });
   onTestFinished(phone.close);
   return {
     mac,
+    accepted,
+    closed,
     phone,
     shell,
     write,
@@ -186,6 +199,11 @@ it("pins WSS, verifies the code and mode before launch, and revokes immediately"
   const run = await setup();
   await run.asked.promise;
   expect(run.shell).not.toHaveBeenCalled();
+  expect(run.accepted).toHaveBeenCalledOnce();
+  expect(run.sent).toEqual(["code", "accepted"]);
+  run.phone.send(encodeInput(1, Uint8Array.of(65)));
+  await Promise.resolve();
+  expect(run.write).not.toHaveBeenCalled();
   expect(run.prompt.mock.calls.map(([step]) => step)).toEqual(["code", "mode"]);
   expect(sockets.requested.mock.calls).toEqual([
     [signal, expect.objectContaining({ origin, rejectUnauthorized: true })],
@@ -212,6 +230,9 @@ it("pins WSS, verifies the code and mode before launch, and revokes immediately"
   run.mac.revoke();
   expect(run.stop).toHaveBeenCalledOnce();
   expect(await run.mac.done).toBe("type");
+  expect(await run.phone.done).toBe("stopped");
+  expect(run.closed).toHaveBeenCalledExactlyOnceWith("stopped");
+  expect(run.sent).toEqual(["code", "accepted", "approved", "grant", "stopped"]);
   expect(run.write).toHaveBeenCalledOnce();
   expect(await pairPhone(vi.fn())).toBe("failed");
 });
@@ -245,3 +266,49 @@ it("rejects the wrong peer fingerprint before the code or shell", async () => {
   expect(run.prompt).not.toHaveBeenCalled();
   expect(run.shell).not.toHaveBeenCalled();
 });
+
+it.each(["wrong-code", "denied", "timeout", "phone-left", "stopped"] as const)(
+  "keeps %s on the Mac",
+  async (reason) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const run = await setup(origin, reason === "wrong-code");
+    if (reason !== "wrong-code") {
+      await run.asked.promise;
+      if (reason === "timeout") vi.setSystemTime(Date.now() + 60000);
+      if (reason === "phone-left") run.leave();
+      if (reason === "stopped") run.mac.revoke();
+      run.mode.resolve(reason === "denied" ? "no" : "type");
+    }
+    expect(await run.mac.done).toBeUndefined();
+    expect(run.mac.ending).toBe(reason);
+    expect(run.shell).not.toHaveBeenCalled();
+    expect(await run.phone.done).toBe("failed");
+    expect(run.closed).toHaveBeenCalledExactlyOnceWith("failed");
+    expect(run.sent).toEqual(reason === "wrong-code" ? ["code"] : ["code", "accepted"]);
+    expect(run.accepted).toHaveBeenCalledTimes(reason === "wrong-code" ? 0 : 1);
+  },
+);
+
+it.each(["dropped", "throws", "disconnect"] as const)(
+  "ends as lost when the last message cannot arrive (%s)",
+  async (fault) => {
+    const run = await setup();
+    run.mode.resolve("view");
+    await run.granted.promise;
+    run.deliver.mockImplementation(() => {
+      if (fault === "throws") throw Error("closed");
+      return false;
+    });
+    if (fault === "disconnect") run.leave();
+    else run.mac.revoke();
+    expect(run.stop).toHaveBeenCalledOnce();
+    if (fault !== "disconnect")
+      expect(run.stop.mock.invocationCallOrder[0]!).toBeLessThan(
+        run.deliver.mock.invocationCallOrder.at(-1)!,
+      );
+    expect(run.sent.includes("stopped")).toBe(fault !== "disconnect");
+    expect(await run.mac.done).toBe("view");
+    expect(await run.phone.done).toBe("lost");
+    expect(run.closed).toHaveBeenCalledExactlyOnceWith("lost");
+  },
+);
