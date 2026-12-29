@@ -166,6 +166,7 @@ async function launch(shell = process.platform === "darwin" ? "/bin/zsh" : "/bin
     grant,
     prompted,
     started,
+    file: (name: string) => join(dir, name),
     shellPid: () => Number(readFileSync(join(dir, "started"), "utf8")),
     exited: () => until(() => exited),
     displayed: (s: string) => display.includes(s),
@@ -335,3 +336,62 @@ it("runs an interactive shell, resizes, interrupts and drains large raw output a
   expect(peer.valid()).toBe(true);
   expect(peer.messages.at(-1)).toEqual({ t: "exit", code: 7 });
 });
+
+for (const shell of ["/bin/zsh", "/bin/bash"].filter((s) => existsSync(s))) {
+  it.each(["disconnect", "lost", "interrupt", "SIGTERM", "SIGHUP"] as const)(
+    shell + " hangs up ordinary and stopped jobs on %s",
+    async (cause) => {
+      const a = await launch(shell);
+      const peer = await a.grant("type");
+      const jobs: number[] = [];
+      onTestFinished(() => {
+        for (const pid of jobs) {
+          try {
+            process.kill(pid, "SIGKILL");
+          } catch {
+            continue;
+          }
+        }
+      });
+      peer.input("sleep 300 & echo $! > running\r");
+      peer.input("sh -c 'echo $$ > suspended; kill -STOP $$; exec sleep 300' &\r");
+      peer.input(
+        "nohup sh -c 'echo $$ > detached; exec sleep 300' </dev/null >/dev/null 2>&1 &\r",
+      );
+      peer.input(
+        "sleep 300 </dev/null >/dev/null 2>&1 & echo $! > disowned; disown %4\r",
+      );
+      for (const file of ["running", "suspended", "detached", "disowned"]) {
+        const pid = () => Number(readFileSync(a.file(file), "utf8"));
+        await until(() => existsSync(a.file(file)) && pid() > 1);
+        jobs.push(pid());
+      }
+      for (const pid of jobs) process.kill(pid, 0);
+      if (cause === "disconnect") peer.client.close();
+      else if (cause === "lost") peer.client.terminate();
+      else if (cause === "interrupt") a.terminal.write("\x03");
+      else process.kill(a.terminal.pid, cause);
+      await peer.closed();
+      await a.exited();
+      for (const pid of jobs.slice(0, 2)) {
+        await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), {
+          timeout: 800,
+        });
+      }
+      for (const pid of jobs.slice(2)) process.kill(pid, 0);
+    },
+  );
+
+  it(shell + " disconnects before killing a shell that ignores hangup", async () => {
+    const a = await launch(shell);
+    const peer = await a.grant("type");
+    peer.input("trap '' HUP; touch ignores\r");
+    await until(() => existsSync(a.file("ignores")));
+    const pid = a.shellPid();
+    a.terminal.write("\x03");
+    await peer.closed();
+    process.kill(pid, 0);
+    await a.exited();
+    expect(() => process.kill(pid, 0)).toThrow();
+  });
+}

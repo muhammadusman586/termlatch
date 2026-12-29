@@ -51,7 +51,7 @@ export async function runAgent(
     reader.close();
     throw error;
   });
-  for (const signal of signals) process.once(signal, stop);
+  for (const signal of signals) process.on(signal, stop);
   reader.once("close", stop);
   stdout.write(`Open within 5 minutes. Press Ctrl+C here to stop.\n${agent.link}\n`);
   try {

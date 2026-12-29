@@ -28,6 +28,12 @@ export function startShell(size: Size) {
     name: "xterm-256color",
     encoding: null,
   });
+  const exited = Promise.withResolvers<void>();
+  let kill: NodeJS.Timeout | undefined;
+  pty.onExit(() => {
+    clearTimeout(kill);
+    exited.resolve();
+  });
   return {
     onOutput(receive: (data: Buffer) => void) {
       pty.onData((data) => {
@@ -42,7 +48,13 @@ export function startShell(size: Size) {
     resize: ({ cols, rows }: Size) => pty.resize(cols, rows),
     pause: () => pty.pause(),
     resume: () => pty.resume(),
-    stop: () => pty.kill("SIGKILL"),
+    stop() {
+      pty.resume();
+      pty.kill("SIGHUP");
+      pty.kill("SIGCONT");
+      kill = setTimeout(() => pty.kill("SIGKILL"), 750);
+      return exited.promise;
+    },
   };
 }
 

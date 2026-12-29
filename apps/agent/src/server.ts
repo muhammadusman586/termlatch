@@ -49,8 +49,7 @@ export async function serve(
     server.closeAllConnections();
     for (const ws of sockets.clients) ws.terminate();
     sockets.close();
-    session?.stop();
-    finished();
+    void Promise.resolve(session?.stop()).then(finished);
   }
 
   async function grant(ws: WebSocket) {
