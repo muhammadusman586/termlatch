@@ -1,0 +1,20 @@
+import pty from 'node-pty';
+import ndc from 'node-datachannel';
+const a = new ndc.PeerConnection('agent', { iceServers: [] });
+const b = new ndc.PeerConnection('browser', { iceServers: [] });
+a.onLocalDescription((s, t) => b.setRemoteDescription(s, t));
+b.onLocalDescription((s, t) => a.setRemoteDescription(s, t));
+a.onLocalCandidate((c, m) => b.addRemoteCandidate(c, m));
+b.onLocalCandidate((c, m) => a.addRemoteCandidate(c, m));
+const start = Date.now();
+let term;
+a.onDataChannel((d) => {
+  term = pty.spawn('/bin/sh', [], { cols: 80, rows: 24, cwd: '/tmp', env: { PATH: '/usr/bin:/bin', TERM: 'xterm-256color' } });
+  term.onData((x) => d.sendMessage(x));
+  d.onMessage((m) => term.write(m.toString()));
+});
+const dc = b.createDataChannel('pty');
+let out = '';
+dc.onOpen(() => { console.log('channel open ms', Date.now() - start); setTimeout(() => dc.sendMessage('echo $((6*7)) from-real-shell; stty size\r'), 300); });
+dc.onMessage((m) => { out += m; });
+setTimeout(() => { console.log(JSON.stringify(out)); console.log('PASS', out.includes('42 from-real-shell')); term?.kill(); a.close(); b.close(); ndc.cleanup(); process.exit(0); }, 3000);
