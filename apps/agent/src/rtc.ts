@@ -43,7 +43,7 @@ export function startRtcTerminal(
 if (import.meta.main) {
   const origin = process.argv[2];
   if (!origin || !process.stdin.isTTY || !process.stdout.isTTY)
-    throw Error("Run in a terminal with a local signalling origin");
+    throw Error("Run in a terminal with an allowed signalling origin");
   const agent = startRtcTerminal(origin, (link) => {
     process.stdout.write(
       `Press Ctrl+C here to revoke. Open within five minutes.\n${link}\n`,

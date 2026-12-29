@@ -10,6 +10,7 @@ import {
 } from "@termlatch/protocol";
 import { frame, makeLink, hash, open, seal, nonce } from "./wire.ts";
 import { fingerprint, matches, loopbackSdp } from "./dtls.ts";
+import { macNetwork, STUN_SERVER } from "./network.ts";
 import { approve, readPrompt, type Prompt } from "./approval.ts";
 
 export type { Prompt };
@@ -30,9 +31,9 @@ export function startMac(
   prompt: Prompt = readPrompt,
   attach?: Attach,
 ) {
-  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || new URL(origin).origin !== origin)
-    throw new Error("Local origin required");
-  const ws = new WebSocket(origin + "/signal", {
+  const network = macNetwork(origin, process.env.TERMLATCH_HOSTED_ORIGIN);
+  const ws = new WebSocket(network.signal, {
+    ...(network.hosted && { rejectUnauthorized: true }),
     origin,
     maxPayload: MAX_FRAME_BYTES,
     perMessageDeflate: false,
@@ -149,8 +150,9 @@ export function startMac(
 
   function reserve(sdp: string, b: string, expected: string) {
     const peer = new rtc.PeerConnection("pairing", {
-      iceServers: [],
-      bindAddress: "127.0.0.1",
+      ...(network.hosted
+        ? { iceServers: [STUN_SERVER] }
+        : { iceServers: [], bindAddress: "127.0.0.1" }),
       maxMessageSize: MAX_FRAME_BYTES,
     });
     pc = peer;
@@ -238,7 +240,14 @@ export function startMac(
     void handle(raw.toString()).catch(stop);
   });
   ws.once("open", () => {
-    void seal(key, { v, r, role: "agent", kind: "challenge", a })
+    void seal(key, {
+      v,
+      r,
+      role: "agent",
+      kind: "challenge",
+      a,
+      ...(network.hosted && { origin }),
+    })
       .then((body) => {
         if (live()) ws.send(frame({ t: "register", v, room: r, body }));
       })

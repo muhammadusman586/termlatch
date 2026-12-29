@@ -9,7 +9,12 @@ const sdp = z.string().min(1).max(MAX_FRAME_BYTES);
 const offerHash = z.string().regex(/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/);
 
 export const pairingSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ ...common, role: agent, kind: z.literal("challenge") }),
+  z.strictObject({
+    ...common,
+    role: agent,
+    kind: z.literal("challenge"),
+    origin: z.string().max(512).optional(),
+  }),
   z.strictObject({
     ...common,
     role: z.literal("browser"),

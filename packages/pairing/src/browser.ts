@@ -7,6 +7,7 @@ import {
   type Mode,
 } from "@termlatch/protocol";
 import { frame, parseLink, hash, open, seal, nonce } from "./wire.ts";
+import { pageNetwork, STUN_SERVER } from "./network.ts";
 import { fingerprint, loopbackSdp } from "./dtls.ts";
 
 async function verify(pc: RTCPeerConnection, expected: string) {
@@ -29,11 +30,13 @@ export function pairPhone(
   signal?: AbortSignal,
   attach?: (channel: RTCDataChannel) => void,
 ): Promise<Outcome> {
-  const invite = parseLink(location.href, location.origin);
+  const { origin, href } = location;
+  const invite = parseLink(href, origin);
   history.replaceState(null, "", "/");
   if (!invite || signal?.aborted) return Promise.resolve("failed");
   const { r, key } = invite;
-  const ws = new WebSocket(location.origin.replace(/^http/, "ws") + "/signal");
+  const network = pageNetwork(origin);
+  const ws = new WebSocket(network.signal);
   const done = Promise.withResolvers<Outcome>();
   let approved: Mode | undefined;
   let pc: RTCPeerConnection | undefined;
@@ -94,7 +97,9 @@ export function pairPhone(
   }
 
   async function prepare() {
-    const peer = new RTCPeerConnection({ iceServers: [] });
+    const peer = new RTCPeerConnection({
+      iceServers: network.hosted ? [{ urls: STUN_SERVER }] : [],
+    });
     pc = peer;
     peer.onconnectionstatechange = () => {
       if (["disconnected", "failed", "closed"].includes(peer.connectionState))
@@ -134,7 +139,12 @@ export function pairPhone(
     if (phase === "challenge" && msg?.t === "challenge") {
       phase = "gathering";
       const challenge = await open(key, r, msg.body);
-      if (phase !== "gathering" || challenge?.kind !== "challenge") return fail();
+      if (
+        phase !== "gathering" ||
+        challenge?.kind !== "challenge" ||
+        challenge.origin !== (network.hosted ? origin : undefined)
+      )
+        return fail();
       a = challenge.a;
       b = nonce();
       return prepare();
@@ -185,7 +195,6 @@ export function connectTerminal(
   showCode: (code: string) => void,
   events: TerminalEvents,
 ) {
-  if (location.hostname !== "127.0.0.1") throw new Error("Local origin required");
   const controller = new AbortController();
   let channel: RTCDataChannel | undefined;
   function close() {
