@@ -2,17 +2,19 @@ export const lifetime = 300_000;
 
 export class Admission {
   private active = 0;
-  private routes = new Map<string, { until: number; registered: boolean }>();
+  private registrations = new Map<string, number>();
 
-  route(ip: string, room: string, register: boolean, now = Date.now()) {
-    for (const [key, entry] of this.routes) {
-      if (now >= entry.until) this.routes.delete(key);
+  register(ip: string, room: string, now = Date.now()) {
+    for (const [id, until] of this.registrations) {
+      if (now >= until) this.registrations.delete(id);
     }
-    const entry = this.routes.get(room);
-    if (entry && !register) return true;
-    if (entry?.registered || !this.allow(ip, "rooms", now)) return false;
-    if (!entry && this.routes.size >= 64) return false;
-    this.routes.set(room, { until: now + lifetime, registered: register });
+    if (
+      this.registrations.size >= 64 ||
+      this.registrations.has(room) ||
+      !this.allow(ip, "rooms", now)
+    )
+      return false;
+    this.registrations.set(room, now + lifetime);
     return true;
   }
 

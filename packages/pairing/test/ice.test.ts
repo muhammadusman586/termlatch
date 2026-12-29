@@ -6,7 +6,7 @@ function host(address: string) {
 }
 
 const local = host("127.0.0.1");
-const external = host("203.0.113.42");
+const external = host("1.1.1.1");
 const mapped = external.replace(
   "typ host",
   "typ srflx raddr 192.168.1.2 rport 50300 generation 0",
@@ -16,6 +16,15 @@ it("keeps only loopback in local offers and refuses other addresses in local ans
   expect(iceSdp(external + local + host("phone.local"), false, "offer")).toBe(local);
   expect(iceSdp(local, false, "answer")).toBe(local);
   expect(iceSdp(local + external, false, "answer")).toBeUndefined();
+});
+
+it("keeps UDP alongside a TCP active host on loopback except in strict answers", () => {
+  const tcp = "a=candidate:1 1 TCP 1518280447 127.0.0.1 9 typ host tcptype active\r\n";
+  for (const mixed of [tcp + local, local + tcp]) {
+    expect(iceSdp(mixed, false, "local")).toBe(local);
+    expect(iceSdp(mixed, false, "offer")).toBe(local);
+    expect(iceSdp(mixed, false, "answer")).toBeUndefined();
+  }
 });
 
 it("removes private address metadata, mDNS and TCP before sending hosted SDP", () => {
@@ -32,7 +41,9 @@ it("removes private address metadata, mDNS and TCP before sending hosted SDP", (
   expect(iceSdp(expected, true, "offer")).toBe(expected);
   expect(iceSdp(expected, true, "answer")).toBe(expected);
   expect(iceSdp(local, true, "local")).toBeUndefined();
-  expect(iceSdp(host("2001:db8::1"), true, "offer")).toBe(host("2001:db8::1"));
+  expect(iceSdp(host("2606:4700:4700::1111"), true, "offer")).toBe(
+    host("2606:4700:4700::1111"),
+  );
 });
 
 it("rejects non-public destinations without resolving hostnames", () => {
@@ -44,6 +55,29 @@ it("rejects non-public destinations without resolving hostnames", () => {
     "169.254.169.254",
     "172.16.0.3",
     "192.168.1.1",
+    "192.0.0.9",
+    "192.0.2.1",
+    "192.31.196.1",
+    "192.52.193.1",
+    "192.88.99.2",
+    "192.175.48.1",
+    "198.18.0.1",
+    "198.19.255.255",
+    "198.51.100.42",
+    "203.0.113.1",
+    "240.0.0.1",
+    "255.255.255.255",
+    "64:ff9b::1",
+    "100:0:0:1::1",
+    "2001::1",
+    "2001:2::1",
+    "2001:01ff:ffff::1",
+    "2001:db8::1",
+    "2001:0DB8:ffff::1",
+    "2620:004f:8000::1",
+    "3fff::1",
+    "3FFF:0fff:ffff::1",
+    "5f00::1",
     "224.0.0.1",
     "256.0.0.1",
     "0177.0.0.1",
@@ -57,8 +91,20 @@ it("rejects non-public destinations without resolving hostnames", () => {
     "phone.local",
     "phone.example.test",
   ]) {
+    expect(iceSdp(external + host(address), true, "local")).toBe(external);
     expect(iceSdp(external + host(address), true, "offer")).toBeUndefined();
     expect(iceSdp(external + host(address), true, "answer")).toBeUndefined();
+  }
+});
+
+it("allows unicast addresses outside the reserved IPv6 prefixes", () => {
+  for (const address of [
+    "2001:200::1",
+    "2001:db9::1",
+    "2620:4f:8001::1",
+    "3fff:1000::1",
+  ]) {
+    expect(iceSdp(host(address), true, "answer")).toBe(host(address));
   }
 });
 

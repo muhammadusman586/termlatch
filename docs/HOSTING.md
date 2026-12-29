@@ -2,7 +2,7 @@
 
 Use one Cloudflare Worker on the Free plan for the owner's phone trial. Expected hosting
 cost is **US$0** within the shared account limits. No domain purchase is needed.
-This is a proposal only. Hosting needs the owner's approval and the pairing checks in
+The checked-in trial is off. Hosting needs the owner's approval and the pairing checks in
 [#21](https://github.com/muhammadusman586/termlatch/issues/21) before real terminal use.
 
 ## What runs where
@@ -15,12 +15,16 @@ This is a proposal only. Hosting needs the owner's approval and the pairing chec
 - Open a same-origin WebSocket on a fixed path. Send the random room ID in the first
   bounded message. Keep the [fragment](https://developer.mozilla.org/en-US/docs/Web/URI/Reference/Fragment)
   out of requests and remove it immediately. The key stays on the two devices.
-- Rate-limit connections and room creation before allocating a room. Bind the Worker to
-  one [SQLite-backed Durable Object class](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/)
-  with one instance per room. Forward only bounded encrypted signalling messages between
-  the two sockets. Keep room state in memory, close on completion or after five minutes,
-  and fail closed on restart. Do not persist payloads or log room IDs, messages or URLs
-  containing credentials.
+- Route all upgrades to one named SQLite-backed Durable Object. A single instance can
+  enforce the same cap across Worker instances without a database of room IDs. It admits
+  at most 32 sockets, eight live rooms, 60 opens and 12 registrations per IP per minute.
+  Each room has its own in-memory state. A join never creates a room. Both sockets close
+  on completion or after five minutes even when idle. A restart drops rooms and resets
+  the counters. Discard outstanding links. No payloads or identifiers go to storage.
+- The Worker runs before every asset, including navigation requests. It pins the
+  host and HTTPS origin, allows scripts only from that origin and connects only to
+  its WSS `/signal`. Inline styles support xterm. No inline scripts or eval.
+  Request logging, tracing, previews and the public route default to off.
 - The Mac retains approval, the shell and revocation. Terminal traffic goes directly over
   WebRTC. If direct connectivity fails, stop the trial on that network. M2 relay costs
   are outside this estimate.
@@ -50,8 +54,15 @@ encrypted challenge before gathering ICE. Both devices contact the single
   Hosted pairing exchanges numeric UDP host and server-reflexive candidates.
   It removes related addresses, omits private, link-local, loopback and mDNS
   names from outgoing candidates, and rejects those destinations on receipt
-  without resolving names. With no usable candidate, pairing stops. Same-LAN
-  devices may need NAT hairpinning, and networks that block UDP may fail.
+  without resolving names. With no usable candidate, pairing stops. The filter also excludes
+  the special-purpose blocks in the IANA [IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry.xhtml)
+  and [IPv6](https://www.iana.org/assignments/iana-ipv6-special-registry/iana-ipv6-special-registry.xhtml)
+  registries, including special anycast services.
+
+**Same Wi-Fi limit.** Hosted pairing does not share private LAN candidates.
+A phone on the same Wi-Fi may fail when the router cannot send traffic back
+through its own public address (NAT hairpinning). Networks blocking UDP may
+also fail. There is no automatic fallback to LAN addresses.
 
 ## Limits and prices
 
@@ -65,30 +76,42 @@ projects on the same account. Exceeding a Free quota can interrupt new pairings.
 | [Room compute](https://developers.cloudflare.com/durable-objects/platform/pricing/)                                                                                             | 100,000 requests and 13,000 GB-s/day                    | 1 million requests and 400,000 GB-s/month, then $0.15 per million requests and $12.50 per million GB-s                                           |
 | [SQLite](https://developers.cloudflare.com/durable-objects/platform/pricing/)                                                                                                   | 5 million rows read and 100,000 written/day, 5 GB total | 25 billion reads, 50 million writes and 5 GB-month included monthly, then $0.001 per million reads, $1 per million writes and $0.20 per GB-month |
 
-A WebSocket upgrade counts as a Worker request. At the room, each connection counts
-once and 20 incoming messages count as one request for billing. Outgoing messages are
-free. An ordinary open socket keeps the room billable for its entire lifetime.
-Ten rooms active for five minutes each at the documented 128 MB allocation would
-use roughly 380 GB-s that day. This estimate assumes continuous use. Cap concurrent
-rooms and expire them even if neither peer disconnects.
+Count each asset request against the Worker quota because the Worker applies the
+headers. Each upgrade also calls the relay. Its ordinary WebSockets keep one object
+active even with several overlapping rooms. At 128 MB, five minutes of activity
+costs about 38 GB-s. Quotas can still be exhausted by traffic or other projects.
 
-## Owner steps after approval
+## Local check
 
-1. Choose a Cloudflare account on Workers Free, secure it with MFA and reserve a dedicated
-   subdomain. Check remaining account quotas. Keep paid upgrades and automatic deploys off.
-2. Authorize a local deployment of the reviewed build with the room binding. Restrict
-   public access to the chosen origin, disable alternate preview and version URLs, and
-   check that request logging and tracing do not collect sensitive fields. Keep deployment
-   credentials off pull request runners.
-3. Verify headers, expiry, denial, replay protection and revocation with fixed text first.
-   Check that wrong-origin browsers fail, inspect logs for leakage and test a real phone
-   on a second network. Only then enable approved terminal trials.
-4. **To stop**, revoke on the Mac and stop the agent first. A live peer connection can
-   survive removal of signalling. Disable the [public route](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/)
-   in the dashboard and deployment configuration. Separately disable any
-   [version URLs](https://developers.cloudflare.com/workers/versions-and-deployments/version-urls/),
-   previews, deployment URLs and custom routes. Verify the phone can no longer load the
-   page or open a new room, then revoke deployment access. Leave the Worker disabled.
+On Node 24, run `pnpm install --frozen-lockfile`, `pnpm check` and `pnpm build` at
+the root. The Worker tests use the built page and simulate HTTPS on loopback.
+With Wrangler installed, check packaging from `apps/signalling` with
+`wrangler deploy --dry-run --config wrangler.json`. No account is needed.
+
+## Owner checklist
+
+1. Approve hosting separately. Choose a Free account with MFA, check remaining
+   quotas and reserve a dedicated workers.dev subdomain. Keep automatic deploys off.
+2. Before real pairing, integrate the M1 browser transport and allow only the reviewed
+   HTTPS origin in `startMac` with the same Origin on WSS. Review non-loopback ICE
+   and run the [M1 approval tests](PLAN.md#m1-approval-test). The current page and
+   Mac are still for local use.
+3. For an approved release, use a local copy of `apps/signalling/wrangler.json`
+   beside the original. Set `vars.TRIAL_ORIGIN` to the exact HTTPS origin without
+   a trailing slash and `workers_dev` to true. Keep `preview_urls` false. Deploy
+   only the reviewed build from the owner's machine. Keep credentials out of CI.
+4. Verify headers, wrong-origin refusal, idle expiry, denial, replay and revocation
+   with fixed text first. Verify that logs and traces stay off and alternate version,
+   preview and custom URLs cannot serve the page. Test a phone on a second network
+   before allowing a terminal.
+
+## Switch off
+
+Revoke on the Mac and stop the agent first. A direct connection can survive removal
+of signalling. Clear `TRIAL_ORIGIN` to return 503 for the page, individual files and
+new upgrades. This is the switch tested in Miniflare. Disable the public route in
+the dashboard and restore `workers_dev: false`. Check alternate URLs too, verify
+from the phone that no page or new room opens, then revoke deployment access.
 
 ## Alternative
 

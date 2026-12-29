@@ -7,7 +7,7 @@ pnpm install --frozen-lockfile
 pnpm --filter @termlatch/signalling dev
 ```
 
-Use the printed loopback origin for both clients. Upgrade to WebSocket on `/signal` with that exact HTTP Origin. No query string. The service has no shell, page, public route or deployment script. Press Ctrl+C to stop it.
+Use the printed loopback origin for both clients. Upgrade to WebSocket on `/signal` with that exact HTTP Origin. No query string. This local command serves only signalling. The [phone trial](../../docs/HOSTING.md) adds the built page and defaults to off. Press Ctrl+C to stop it.
 
 ## Exchange for #8
 
@@ -24,6 +24,6 @@ The relay checks only the outer compact envelope shape. The peers must authentic
 
 Each room lasts at most five minutes and accepts up to five candidates. Each socket accepts up to eight frames. Room state, replay history and rate counters are in memory. Losing the runtime disconnects the peers. Discard the link and create a fresh room after any restart.
 
-Each local Worker instance accepts 32 concurrent sockets, 60 upgrades per IP per minute and 12 registrations or first room lookups per IP per minute. It tracks up to 64 room IDs and 256 IPs. A room's Durable Object arbitrates access across instances. The admission counters are local to each instance. Revisit distributed quotas and the origin policy before hosting.
+One named Durable Object handles all upgrades, including those from different Worker instances. It accepts 32 concurrent sockets and eight live rooms. Each IP gets 60 upgrades and 12 registrations per minute. It tracks up to 64 recent registrations and 256 IPs. Unknown joins create no rooms. Closing a room frees its slot but blocks reuse of its ID for the remainder of five minutes.
 
-Run `pnpm check` for local WebSocket tests, a shortened expiry in the runtime and a simulated clock at the full five-minute boundary.
+Run `pnpm exec vitest run apps/signalling/test` from the workspace root. The tests build the real page, exercise the Worker with Miniflare on loopback, inspect SQLite and captured logs for leaks, and switch off both routes. They check expiry with a shortened runtime deadline and a simulated clock at the full five-minute boundary.

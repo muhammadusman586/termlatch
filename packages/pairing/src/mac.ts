@@ -14,7 +14,7 @@ import { iceSdp } from "./ice.ts";
 import { macNetwork, STUN_SERVER } from "./network.ts";
 import { approve, readPrompt, type Prompt, type Refusal } from "./approval.ts";
 
-export type { Prompt };
+export { readPrompt, type Prompt };
 export type MacEnd = Refusal | "expired" | "revoked" | "disconnected" | "failed";
 
 type Frame = string | Uint8Array;
