@@ -1,43 +1,7 @@
 import { MAX_INPUT_BYTES } from "@termlatch/protocol";
-import { test as base, expect, type Page } from "@playwright/test";
-import { FakeAgent, invite } from "./fake-agent.js";
-
-type Fixtures = { agent: FakeAgent; origin: string; problems: string[] };
-
-const test = base.extend<Fixtures>({
-  agent: async ({}, use) => {
-    const agent = new FakeAgent();
-    await use(agent);
-    await agent.close();
-  },
-  origin: async ({ agent }, use) => use(await agent.listen()),
-  problems: [
-    async ({ page }, use) => {
-      const problems: string[] = [];
-      page.on("console", (message) => {
-        if (message.type() === "error") problems.push(message.text());
-      });
-      page.on("pageerror", (error) => problems.push(error.message));
-      await page.addInitScript(() => {
-        addEventListener("securitypolicyviolation", (event) => {
-          console.error(`CSP ${event.violatedDirective} ${event.blockedURI}`);
-        });
-      });
-      await use(problems);
-      expect(problems).toEqual([]);
-    },
-    { auto: true },
-  ],
-});
-
-const rows = (page: Page) => page.locator(".xterm-rows");
-const title = (page: Page) => page.locator("#title");
-
-async function join(page: Page, agent: FakeAgent, origin: string): Promise<void> {
-  await page.goto(`${origin}#${invite}`);
-  await expect(title(page)).toHaveText("Waiting for approval");
-  await expect.poll(() => agent.of("hello").length).toBe(1);
-}
+import { expect } from "@playwright/test";
+import { invite } from "./fake-agent.js";
+import { join, rows, scene, status, test } from "./setup.js";
 
 test("takes the invitation out of the address before connecting", async ({
   page,
@@ -85,9 +49,9 @@ test("asks for the full link after a reload or without one", async ({
 }) => {
   await join(page, agent, origin);
   await page.reload();
-  await expect(title(page)).toHaveText("No link");
+  await expect(scene(page)).toHaveAttribute("data-scene", "missing");
   await page.goto(`${origin}#short`);
-  await expect(title(page)).toHaveText("No link");
+  await expect(scene(page)).toHaveAttribute("data-scene", "missing");
   expect(page.url()).toBe(origin);
   expect(agent.of("hello")).toHaveLength(1);
 });
@@ -99,9 +63,9 @@ test("starts again when a new link is opened in the same tab", async ({
 }) => {
   await join(page, agent, origin);
   agent.send({ t: "denied" });
-  await expect(title(page)).toHaveText("Not allowed");
+  await expect(scene(page)).toHaveAttribute("data-scene", "denied");
   await page.evaluate((value) => (location.hash = value), invite);
-  await expect(title(page)).toHaveText("Waiting for approval");
+  await expect(scene(page)).toHaveAttribute("data-scene", "waiting");
   expect(page.url()).toBe(origin);
   expect(agent.of("hello")).toHaveLength(2);
 });
@@ -122,7 +86,8 @@ test("requests only its own files", async ({ page, agent, origin }) => {
 test("types text, Unicode and Ctrl+C", async ({ page, agent, origin }) => {
   await join(page, agent, origin);
   agent.grant("type", 5);
-  await expect(page.locator("#detail")).toHaveText("You can type.");
+  await expect(scene(page)).toHaveAttribute("data-scene", "typing");
+  await expect(page.locator(".xterm-helper-textarea")).toBeFocused();
   await page.keyboard.type("echo hi");
   await page.keyboard.press("Enter");
   await page.keyboard.insertText("é 漢字 👋");
@@ -188,7 +153,7 @@ test("answers terminal queries in type mode only", async ({ page, agent, origin 
   await expect.poll(() => agent.input).toBe("\u001b[1;1R");
 
   agent.grant("view", 2, 1);
-  await expect(title(page)).toHaveText("Connected, view only");
+  await expect(scene(page)).toHaveAttribute("data-scene", "looking");
   agent.output("\u001b[6n\u001b[c\u001b]10;?\u0007\u001b[?1004h\u001b[?1000hquiet");
   await expect(rows(page)).toContainText("quiet");
   const resizes = agent.of("resize").length;
@@ -240,7 +205,7 @@ test("a wide view scrolls inside the page on a phone", async ({
   agent.output("wide");
   await expect(rows(page)).toContainText("wide");
   const widths = await page.evaluate(() => {
-    const main = document.querySelector("main")!;
+    const main = document.querySelector("#terminal")!;
     main.scrollLeft = 10000;
     return [
       document.documentElement.scrollWidth,
@@ -259,12 +224,12 @@ test("keeps the last screen when the shell ends", async ({ page, agent, origin }
   agent.grant("type");
   agent.output("last words");
   agent.send({ t: "exit", code: 2 });
-  await expect(title(page)).toHaveText("Ended");
-  await expect(page.locator("#detail")).toContainText("exited with code 2");
+  await expect(scene(page)).toHaveAttribute("data-scene", "ended");
+  await expect(status(page)).toContainText("exited with code 2");
   agent.socket!.close();
   await page.keyboard.type("x");
   await expect(rows(page)).toContainText("last words");
-  await expect(title(page)).toHaveText("Ended");
+  await expect(scene(page)).toHaveAttribute("data-scene", "ended");
   expect(agent.input).toBe("");
 });
 
@@ -274,8 +239,8 @@ test("says when the connection is lost", async ({ page, agent, origin, problems 
   agent.output("still here");
   await expect(rows(page)).toContainText("still here");
   agent.socket!.terminate();
-  await expect(title(page)).toHaveText("Connection lost");
-  await expect(page.locator("#detail")).toContainText("no longer live");
+  await expect(scene(page)).toHaveAttribute("data-scene", "lost");
+  await expect(status(page)).toContainText("no longer live");
   await expect(rows(page)).toContainText("still here");
   const dropped =
     /^WebSocket connection to .* failed: The network connection was lost\.$/;
@@ -285,5 +250,5 @@ test("says when the connection is lost", async ({ page, agent, origin, problems 
 test("explains a refused link", async ({ page, agent, origin }) => {
   await join(page, agent, origin);
   agent.socket!.close();
-  await expect(page.locator("#detail")).toContainText("already used or has expired");
+  await expect(status(page)).toContainText("used already");
 });

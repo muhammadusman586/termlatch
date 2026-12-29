@@ -1,15 +1,58 @@
 import { MAX_COLS, MAX_ROWS } from "@termlatch/protocol";
 import { FitAddon } from "@xterm/addon-fit";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
-import { Terminal } from "@xterm/xterm";
+import { Terminal, type ITheme } from "@xterm/xterm";
+import { dark, narrow } from "./media.js";
 import type { Screen, Size } from "./session.js";
+
+export type Use = "type" | "hold" | "view" | "done";
 
 export type TerminalView = Screen & {
   open(): void;
-  setTyping(on: boolean): void;
+  use(next: Use): void;
+  focus(): void;
   fit(): Size | undefined;
+  scrollPages(count: number): void;
   dispose(): void;
 };
+
+const FAMILY = '"Termlatch Mono"';
+const LARGEST = 20;
+const colours: ITheme = {
+  foreground: "#ece6fb",
+  cursorAccent: "#1f0a02",
+  selectionBackground: "#5a4391",
+  selectionForeground: "#ffffff",
+  black: "#3a2a5e",
+  red: "#ff9a8a",
+  green: "#86e3b1",
+  yellow: "#ffd479",
+  blue: "#9cc2ff",
+  magenta: "#d3b6ff",
+  cyan: "#83dff0",
+  white: "#ece6fb",
+  brightBlack: "#a695cf",
+  brightRed: "#ffb8ac",
+  brightGreen: "#adf0cb",
+  brightYellow: "#ffe3a6",
+  brightBlue: "#bdd7ff",
+  brightMagenta: "#e4d2ff",
+  brightCyan: "#aeecf7",
+  brightWhite: "#ffffff",
+};
+
+const smallest = () => (narrow.matches ? 13 : 14.5);
+const theme = (use: Use): ITheme => ({
+  ...colours,
+  background: dark.matches ? "#160b2a" : "#20123a",
+  cursor: use === "type" ? "#ff4d1f" : "#a695cf",
+});
+
+export async function loadFonts(): Promise<void> {
+  await Promise.allSettled(
+    [400, 700].map((weight) => document.fonts.load(`${weight} 14.5px ${FAMILY}`)),
+  );
+}
 
 export function createTerminal(
   parent: HTMLElement,
@@ -17,12 +60,19 @@ export function createTerminal(
 ): TerminalView {
   const encoder = new TextEncoder();
   const fitAddon = new FitAddon();
+  const listeners = new AbortController();
+  let use: Use = "view";
   const terminal = new Terminal({
     allowProposedApi: true,
+    altClickMovesCursor: false,
+    cursorInactiveStyle: "outline",
     disableStdin: true,
-    fontFamily: "Menlo, Consolas, monospace",
-    fontSize: 14,
+    fontFamily: `${FAMILY}, Menlo, monospace`,
+    fontSize: smallest(),
+    lineHeight: 1.2,
+    minimumContrastRatio: 4.5,
     scrollback: 5000,
+    theme: theme(use),
   });
 
   terminal.loadAddon(fitAddon);
@@ -30,22 +80,106 @@ export function createTerminal(
   terminal.unicode.activeVersion = "11";
   terminal.onData((data) => onInput(encoder.encode(data)));
   terminal.onBinary((data) => onInput(Uint8Array.from(data, (c) => c.charCodeAt(0))));
+  terminal.onResize(() => use === "view" && enlarge());
+  terminal.onWriteParsed(() => use === "done" && showCursor());
+  terminal.attachCustomKeyEventHandler(() => use === "type");
+
+  function applyUse(): void {
+    terminal.options.disableStdin = use === "view" || use === "done";
+    terminal.options.altClickMovesCursor = use === "type";
+    terminal.options.theme = theme(use);
+    const { textarea } = terminal;
+    if (!textarea) return;
+    if (use !== "type") textarea.blur();
+    textarea.disabled = use !== "type";
+    if (use === "type") terminal.focus();
+    if (use === "done") showCursor();
+  }
+
+  function part(selector: string): HTMLElement | undefined {
+    return terminal.element?.querySelector<HTMLElement>(selector) ?? undefined;
+  }
+
+  function enlarge(): void {
+    const screen = part(".xterm-screen");
+    if (!screen) return;
+    const style = getComputedStyle(terminal.element!);
+    const width =
+      parent.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const height =
+      parent.clientHeight -
+      parseFloat(style.paddingTop) -
+      parseFloat(style.paddingBottom);
+    for (let size = LARGEST; size >= smallest(); size -= 0.5) {
+      terminal.options.fontSize = size;
+      if (screen.offsetWidth <= width && screen.offsetHeight <= height) return;
+    }
+    terminal.options.fontSize = smallest();
+  }
+
+  function showCursor(): void {
+    const screen = part(".xterm-screen");
+    if (!screen) return;
+    const line = screen.offsetHeight / terminal.rows;
+    const style = getComputedStyle(terminal.element!);
+    const bottom =
+      parseFloat(style.paddingTop) +
+      (terminal.buffer.active.cursorY + 1) * line +
+      parseFloat(style.paddingBottom);
+    parent.scrollTop = bottom - parent.clientHeight;
+  }
+
+  function sendsInput(event: Event): boolean {
+    if (terminal.modes.mouseTrackingMode !== "none") return true;
+    return event.type === "wheel" && terminal.buffer.active.type === "alternate";
+  }
+
+  const { signal } = listeners;
+  for (const type of ["mousedown", "mouseup", "mousemove", "wheel"]) {
+    parent.addEventListener(
+      type,
+      (event) => {
+        if (use === "hold" && sendsInput(event)) event.stopPropagation();
+      },
+      { capture: true, signal },
+    );
+  }
+  dark.addEventListener("change", () => (terminal.options.theme = theme(use)), {
+    signal,
+  });
 
   return {
     write: (data, done) => terminal.write(data, done),
     resize: ({ cols, rows }) => terminal.resize(cols, rows),
     open: () => {
-      if (!terminal.element) terminal.open(parent);
+      if (terminal.element) return;
+      terminal.open(parent);
+      terminal.textarea?.setAttribute(
+        "aria-description",
+        "Press Control Shift L to leave the terminal.",
+      );
+      terminal.focus();
+      applyUse();
     },
-    setTyping: (on) => {
-      terminal.options.disableStdin = !on;
-      if (on) terminal.focus();
+    use: (next) => {
+      use = next;
+      applyUse();
     },
+    focus: () => terminal.focus(),
     fit: () => {
+      if (use === "view") enlarge();
+      if (use !== "type" && use !== "hold") return undefined;
+      if (terminal.options.fontSize !== smallest()) {
+        terminal.options.fontSize = smallest();
+      }
       const size = fitAddon.proposeDimensions();
       if (!size) return undefined;
       return { cols: Math.min(size.cols, MAX_COLS), rows: Math.min(size.rows, MAX_ROWS) };
     },
-    dispose: () => terminal.dispose(),
+    scrollPages: (count) => terminal.scrollPages(count),
+    dispose: () => {
+      listeners.abort();
+      terminal.dispose();
+    },
   };
 }

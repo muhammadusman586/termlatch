@@ -1,46 +1,146 @@
 import type { State } from "./session.js";
 
-export type Description = { title: string; detail: string };
+export type Scene =
+  | "connecting"
+  | "waiting"
+  | "denied"
+  | "refused"
+  | "missing"
+  | "typing"
+  | "holding"
+  | "looking"
+  | "ended"
+  | "left"
+  | "lost";
 
-const again = "Run the command again for a new link.";
+export type Description = {
+  scene: Scene;
+  title: string;
+  text: string[];
+  mood: string;
+};
 
-export function describe(state: State | { name: "no-invite" }): Description {
+const again = "Run the command again on your Mac for a new link.";
+
+export function describe(
+  state: State | { name: "no-invite" },
+  holding = false,
+): Description {
+  const scene = sceneOf(state, holding);
   switch (state.name) {
     case "no-invite":
       return {
-        title: "No link",
-        detail: `Open the full link printed by the command. Each link works once. ${again}`,
+        scene,
+        title: "The link is missing.",
+        text: [
+          "Open the full link your Mac printed. Reloading this page drops it, because each link works once.",
+        ],
+        mood: "",
       };
     case "connecting":
-      return { title: "Connecting", detail: "Reaching your terminal." };
+      return {
+        scene,
+        title: "Reaching your Mac.",
+        text: [
+          "If this takes more than a few seconds, check that the command is still running.",
+        ],
+        mood: "",
+      };
     case "waiting":
       return {
-        title: "Waiting for approval",
-        detail: "Allow this browser in the terminal where you ran the command.",
+        scene,
+        title: "Almost plugged in.",
+        text: [
+          "Answer in the terminal window where you ran the command. This page opens by itself.",
+          "No answer within a minute counts as no.",
+        ],
+        mood: "",
       };
     case "denied":
-      return { title: "Not allowed", detail: `This request was denied. ${again}` };
+      return {
+        scene,
+        title: "Your Mac said no.",
+        text: [
+          "Someone answered no, or nobody answered within a minute. No shell was opened.",
+        ],
+        mood: "",
+      };
     case "connected":
-      return state.mode === "type"
-        ? { title: "Connected", detail: "You can type." }
-        : { title: "Connected, view only", detail: "You can watch but not type." };
+      if (scene === "typing") {
+        return {
+          scene,
+          title: "Typing",
+          text: ["What you type goes to your Mac."],
+          mood: "Typing",
+        };
+      }
+      return {
+        scene,
+        title: "Looking only",
+        text: [
+          holding ? "Nothing you type is sent." : "Your Mac allowed looking, not typing.",
+        ],
+        mood: "Looking only",
+      };
     case "ended":
-      return { title: "Ended", detail: `${ending(state)} ${again}` };
+      return {
+        scene,
+        title: "The shell ended.",
+        text: [`${ending(state)} Run the command again on your Mac for a new one.`],
+        mood: "Shell ended",
+      };
+    case "left":
+      return {
+        scene,
+        title: "You unplugged.",
+        text: [
+          "That stopped the command too. Run it again on your Mac when you want back in.",
+        ],
+        mood: "Unplugged",
+      };
     case "lost":
-      return { title: "Connection lost", detail: `${loss(state)} ${again}` };
+      return { scene, ...loss(state), mood: "Not connected" };
+  }
+}
+
+function sceneOf(state: State | { name: "no-invite" }, holding: boolean): Scene {
+  switch (state.name) {
+    case "no-invite":
+      return "missing";
+    case "connected":
+      if (state.mode === "view") return "looking";
+      return holding ? "holding" : "typing";
+    case "lost":
+      return state.granted ? "lost" : "refused";
+    default:
+      return state.name;
   }
 }
 
 function ending({ code, signal }: State & { name: "ended" }): string {
-  if (signal) return `The shell was stopped by signal ${signal}.`;
-  return code === null ? "The shell stopped." : `The shell exited with code ${code}.`;
+  if (signal) return `It was stopped by signal ${signal}.`;
+  return code === null ? "The shell stopped." : `It exited with code ${code}.`;
 }
 
-function loss({ granted, reason }: State & { name: "lost" }): string {
+function loss({
+  granted,
+  reason,
+}: State & { name: "lost" }): Pick<Description, "title" | "text"> {
   if (reason === "invalid") {
-    return "The page received something it did not understand and disconnected.";
+    return {
+      title: "Disconnected to be safe.",
+      text: [`The page received something it did not understand. ${again}`],
+    };
   }
   return granted
-    ? "This terminal is no longer live."
-    : "The command may have stopped, or the link was already used or has expired.";
+    ? {
+        title: "The cord came out.",
+        text: [`Connection lost. This terminal is no longer live. ${again}`],
+      }
+    : {
+        title: "This link no longer works.",
+        text: [
+          "It was used already, it is more than five minutes old, or the command has stopped.",
+        ],
+      };
 }

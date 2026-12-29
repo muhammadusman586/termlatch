@@ -193,6 +193,27 @@ describe("type mode", () => {
   });
 });
 
+describe("leaving", () => {
+  it("closes the connection and does not read as lost", () => {
+    events.open();
+    grant("type");
+    sent = [];
+    session.leave();
+    events.close();
+    session.type(bytes("x"));
+    expect(states.at(-1)).toEqual({ name: "left" });
+    expect(closed).toBe(true);
+    expect(sent).toEqual([]);
+  });
+
+  it("does nothing before a grant", () => {
+    events.open();
+    session.leave();
+    expect(states.at(-1)).toEqual({ name: "waiting" });
+    expect(closed).toBe(false);
+  });
+});
+
 describe("view mode", () => {
   it("sends acks but no input or resize", async () => {
     events.open();

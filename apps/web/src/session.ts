@@ -22,6 +22,7 @@ export type State =
   | { name: "waiting" }
   | { name: "denied" }
   | { name: "connected"; mode: Mode }
+  | { name: "left" }
   | { name: "ended"; code: number | null; signal?: number | undefined }
   | { name: "lost"; granted: boolean; reason: "closed" | "invalid" };
 
@@ -74,6 +75,12 @@ export class Session {
     if (cols === this.#requested.cols && rows === this.#requested.rows) return;
     this.#requested = { cols, rows };
     this.#send({ t: "resize", epoch: this.#epoch, cols, rows });
+  }
+
+  leave(): void {
+    if (this.#state.name !== "connected") return;
+    this.#change({ name: "left" });
+    this.#transport.close();
   }
 
   #canType(): boolean {
