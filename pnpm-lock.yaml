@@ -38,6 +38,9 @@ importers:
       node-pty:
         specifier: 1.1.0
         version: 1.1.0
+      qr:
+        specifier: 0.7.3
+        version: 0.7.3
       ws:
         specifier: 8.23.4
         version: 8.23.4
@@ -45,6 +48,9 @@ importers:
       '@types/ws':
         specifier: 8.18.2
         version: 8.18.2
+      '@xterm/headless':
+        specifier: 6.0.0
+        version: 6.0.0
 
   apps/signalling:
     dependencies:
@@ -849,6 +855,9 @@ packages:
   '@xterm/addon-unicode11@0.9.0':
     resolution: {integrity: sha512-FxDnYcyuXhNl+XSqGZL/t0U9eiNb/q3EWT5rYkQT/zuig8Gz/VagnQANKHdDWFM2lTMk9ly0EFQxxxtZUoRetw==}
 
+  '@xterm/headless@6.0.0':
+    resolution: {integrity: sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw==}
+
   '@xterm/xterm@6.0.0':
     resolution: {integrity: sha512-TQwDdQGtwwDt+2cgKDLn0IRaSxYu1tSUjgKarSDkUM0ZNiSRXFpjxEsvc/Zgc5kq5omJ+V0a8/kIM2WD3sMOYg==}
 
@@ -1244,6 +1253,10 @@ packages:
   qified@0.13.4:
     resolution: {integrity: sha512-LaDq8WI96p84Ep/TLtUevOKqrf5SNG1F/tGWIqNvWXpJVUoxED4BFYEs0aPxqDGTkHhp8flRhVzIEiO7F9GOPA==}
     engines: {node: '>=22'}
+
+  qr@0.7.3:
+    resolution: {integrity: sha512-+qegIu09374TZnkVJL2ABO2j+vxTVC5Kdf0pb8OP27nAIckRaewMEvNKnMCZJlYmf5Tphs7hEThfwZQ6MMvPmQ==}
+    engines: {node: '>= 20.19.0'}
 
   rolldown@1.6.0:
     resolution: {integrity: sha512-H0C5vEUKNnSf+RE2ZAx4VHMOX8taWVXwTaQTXVvluKxJyew/IBeyK+WzAIobk4CkV7RGkxb43SVnggpsk4O3MQ==}
@@ -2003,6 +2016,8 @@ snapshots:
 
   '@xterm/addon-unicode11@0.9.0': {}
 
+  '@xterm/headless@6.0.0': {}
+
   '@xterm/xterm@6.0.0': {}
 
   acorn-jsx@5.3.2(acorn@8.19.2):
@@ -2383,6 +2398,8 @@ snapshots:
   qified@0.13.4:
     dependencies:
       hookified: 3.3.1
+
+  qr@0.7.3: {}
 
   rolldown@1.6.0:
     dependencies:
