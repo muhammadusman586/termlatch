@@ -25,4 +25,5 @@ pnpm --filter @termlatch/web test:browser
 - `packages/protocol`: messages shared by both sides, with strict validation
 - `apps/agent`: the command that runs on the Mac (M0)
 - `apps/web`: the terminal page (M0)
+- `apps/site`: the [landing page](apps/site/README.md), apart from the terminal page
 - `docs`: [architecture](docs/ARCHITECTURE.md), [plan](docs/PLAN.md), [security](docs/SECURITY.md), [how we work](docs/WORKFLOW.md)
