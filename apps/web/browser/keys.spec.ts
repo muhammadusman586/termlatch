@@ -406,21 +406,35 @@ test.describe("with the phone keyboard open", () => {
     origin,
   }) => {
     await page.setViewportSize({ width: 390, height: 740 });
+    await page.clock.install();
     await type(page, agent, origin);
     await see(page, { height: 740 });
     await page.waitForTimeout(300);
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
     const { length } = agent.of("resize");
-    await page.evaluate(async () => {
-      for (let height = 740; height >= 420; height -= 20) {
-        Object.assign(visualViewport!, { height });
-        visualViewport!.dispatchEvent(new Event("resize"));
-        await new Promise(requestAnimationFrame);
-      }
-    });
-    await page.waitForTimeout(400);
-    expect(agent.of("resize")).toHaveLength(length + 1);
+    const drawn = () =>
+      page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            const observer = new ResizeObserver(() => {
+              observer.disconnect();
+              resolve();
+            });
+            observer.observe(document.getElementById("terminal")!);
+          }),
+      );
+    for (let height = 740; height >= 420; height -= 20) {
+      await see(page, { height });
+      await drawn();
+      await page.clock.runFor(16);
+    }
+    expect(agent.of("resize")).toHaveLength(length);
+    await page.clock.runFor(400);
+    await expect.poll(() => agent.of("resize").length).toBe(length + 1);
     await see(page, { height: 210, scale: 2 });
-    await page.waitForTimeout(400);
+    await drawn();
+    await page.clock.runFor(400);
+    await page.waitForTimeout(100);
     expect(agent.of("resize")).toHaveLength(length + 1);
   });
 
