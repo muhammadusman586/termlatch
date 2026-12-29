@@ -1,0 +1,169 @@
+import {
+  PROTOCOL_VERSION as v,
+  parseSignal,
+  readCheck,
+  type CheckMessage,
+  type Mode,
+} from "@termlatch/protocol";
+import { frame, parseLink, hash, open, seal, nonce } from "./wire.ts";
+import { fingerprint, loopbackSdp } from "./dtls.ts";
+
+async function verify(pc: RTCPeerConnection, expected: string) {
+  const transport = pc.sctp?.transport;
+  if (!transport || transport.state !== "connected") return false;
+  const cert = transport.getRemoteCertificates()[0];
+  if (!cert) return false;
+  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", cert));
+  return (
+    Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0"))
+      .join(":")
+      .toUpperCase() === expected
+  );
+}
+
+export type Outcome = Mode | "busy" | "failed";
+
+export function pairPhone(
+  showCode: (code: string) => void,
+  signal?: AbortSignal,
+): Promise<Outcome> {
+  const invite = parseLink(location.href, location.origin);
+  history.replaceState(null, "", "/");
+  if (!invite || signal?.aborted) return Promise.resolve("failed");
+  const { r, key } = invite;
+  const ws = new WebSocket(location.origin.replace(/^http/, "ws") + "/signal");
+  const done = Promise.withResolvers<Outcome>();
+  let approved: Mode | undefined;
+  let pc: RTCPeerConnection | undefined;
+  let dc: RTCDataChannel | undefined;
+  let phase:
+    "challenge" | "gathering" | "answer" | "verifying" | "ready" | "code" | "ended" =
+    "challenge";
+  let a = "",
+    b = "",
+    offerHash = "";
+  const timer = setTimeout(fail, 300000);
+
+  function finish(result: Outcome) {
+    if (phase === "ended") return;
+    phase = "ended";
+    key.fill(0);
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", fail);
+    ws.close();
+    dc?.close();
+    pc?.close();
+    done.resolve(result);
+  }
+
+  function fail() {
+    finish("failed");
+  }
+
+  function disconnected() {
+    finish(approved ?? "failed");
+  }
+
+  function send(msg: CheckMessage) {
+    if (!dc || dc.readyState !== "open") return fail();
+    dc.send(JSON.stringify(msg));
+  }
+
+  function receive(data: unknown) {
+    const msg = readCheck(data);
+    if (phase === "ready" && msg?.t === "code") {
+      phase = "code";
+      showCode(msg.code);
+      return;
+    }
+    if (phase === "code" && msg?.t === "approved") {
+      if (approved) return fail();
+      send({ t: "confirmed", text: "Phone connected" });
+      approved = msg.mode;
+      key.fill(0);
+      return;
+    }
+    fail();
+  }
+
+  async function prepare() {
+    const peer = new RTCPeerConnection({ iceServers: [] });
+    pc = peer;
+    peer.onconnectionstatechange = () => {
+      if (["disconnected", "failed", "closed"].includes(peer.connectionState))
+        disconnected();
+    };
+    peer.ondatachannel = fail;
+    const channel = peer.createDataChannel("pairing", { ordered: true });
+    dc = channel;
+    channel.onerror = disconnected;
+    channel.onclose = disconnected;
+    channel.onmessage = (event) => {
+      try {
+        receive(event.data);
+      } catch {
+        fail();
+      }
+    };
+    const gathered = new Promise<void>((resolve) => {
+      peer.onicegatheringstatechange = () => {
+        if (peer.iceGatheringState === "complete") resolve();
+      };
+    });
+    await peer.setLocalDescription(await peer.createOffer());
+    await gathered;
+    const sdp = peer.localDescription?.sdp;
+    if (!sdp || !fingerprint(sdp) || phase !== "gathering") return fail();
+    offerHash = await hash(sdp);
+    const body = await seal(key, { v, r, a, b, sdp, kind: "offer", role: "browser" });
+    if (phase !== "gathering") return fail();
+    phase = "answer";
+    ws.send(frame({ t: "offer", body }));
+  }
+
+  async function handle(data: unknown) {
+    const msg = parseSignal(data);
+    if (phase === "challenge" && msg?.t === "busy") return finish("busy");
+    if (phase === "challenge" && msg?.t === "challenge") {
+      phase = "gathering";
+      const challenge = await open(key, r, msg.body);
+      if (phase !== "gathering" || challenge?.kind !== "challenge") return fail();
+      a = challenge.a;
+      b = nonce();
+      return prepare();
+    }
+    if (phase !== "answer" || msg?.t !== "answer" || !pc || !dc) return fail();
+    phase = "verifying";
+    const answer = await open(key, r, msg.body);
+    if (
+      phase !== "verifying" ||
+      answer?.kind !== "answer" ||
+      answer.a !== a ||
+      answer.b !== b ||
+      answer.offerHash !== offerHash
+    )
+      return fail();
+    const expected = fingerprint(answer.sdp);
+    if (!expected || loopbackSdp(answer.sdp) !== answer.sdp) return fail();
+    const peer = pc;
+    dc.onopen = () => {
+      void verify(peer, expected)
+        .then((ok) => {
+          if (!ok || phase !== "verifying") return fail();
+          phase = "ready";
+          send({ t: "ready", a, b });
+        })
+        .catch(fail);
+    };
+    await peer.setRemoteDescription({ type: "answer", sdp: answer.sdp });
+  }
+
+  signal?.addEventListener("abort", fail, { once: true });
+  ws.onopen = () => ws.send(frame({ t: "join", v, room: r }));
+  ws.onmessage = (event) => {
+    void handle(event.data).catch(fail);
+  };
+  ws.onerror = fail;
+  ws.onclose = disconnected;
+  return done.promise;
+}

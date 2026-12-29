@@ -12,7 +12,8 @@
     "format:check": "prettier --check .",
     "lint": "eslint .",
     "typecheck": "pnpm -r --if-present typecheck",
-    "test": "vitest run --exclude packages/webrtc-check/test/browsers.test.ts",
+    "test": "vitest run --exclude packages/webrtc-check/test/browsers.test.ts --exclude packages/pairing/test/browsers.test.ts",
+    "test:pairing": "vitest run packages/pairing/test/browsers.test.ts --reporter=verbose",
     "test:webrtc": "vitest run packages/webrtc-check/test/browsers.test.ts --reporter=verbose",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test"
   },
