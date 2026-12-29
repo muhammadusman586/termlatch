@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { startRtcTerminal } from "../../agent/src/rtc.ts";
 import type { Shell } from "../../agent/src/shell.ts";
-import { test as base, shownCode } from "./mac.js";
+import { openLink, test as base, shownCode } from "./mac.js";
 import { scene } from "./setup.js";
 
 type Reply = string | undefined;
@@ -63,9 +63,10 @@ type Mac = ReturnType<typeof startMac>;
 function startMac(origin: string) {
   const prompt = owner();
   const shell = standIn();
-  const link = Promise.withResolvers<string>();
-  const agent = startRtcTerminal(origin, link.resolve, prompt.prompt, shell.open);
-  return { agent, prompt, shell, link: link.promise };
+  const { agent, link } = openLink((show) =>
+    startRtcTerminal(origin, show, prompt.prompt, shell.open),
+  );
+  return { agent, prompt, shell, link };
 }
 
 const test = base.extend<{
@@ -402,7 +403,7 @@ const endings = [
     ) => {
       mac.prompt.reply("code", code);
       await mac.prompt.asked("mode");
-      clock.advance(1_000);
+      clock.advance(55_000);
       mac.prompt.reply("mode", "type");
     },
   },
@@ -412,7 +413,7 @@ test.describe("each way an approval can end", () => {
   for (const item of endings) {
     test(`burns the invitation on ${item.name}`, async ({ mac: start, phone, clock }) => {
       const mac = await start();
-      if ("expired" in item) clock.advance(299_000);
+      if ("expired" in item) clock.advance(250_000);
       const intended = await phone();
       await intended.goto(mac.url);
       const code = await shownCode(intended);
