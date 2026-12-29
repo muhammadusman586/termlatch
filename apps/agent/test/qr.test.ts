@@ -10,7 +10,24 @@ import { ensureHelper } from "../src/shell.ts";
 
 const display = { columns: 80, rows: 24, hasColors: () => true };
 const example = "http://127.0.0.1:54321/#v1." + "a".repeat(22) + "." + "b".repeat(43);
-const heading = "Press Ctrl+C here to revoke. Open within five minutes.";
+const instructions = [
+  "Scan this with your phone.",
+  "",
+  "It works once, for five minutes.",
+  "Keep it private. Whoever opens",
+  "it first can ask to get in.",
+  "",
+  "Next, your phone shows four",
+  "digits. Type them here.",
+  "",
+  "Press Ctrl+C here to stop.",
+];
+const heading = [
+  "Open this on your phone.",
+  ...instructions.slice(1),
+  "",
+  "Open this private link:",
+].join("\n");
 
 beforeEach(() => {
   vi.stubEnv("TERM", "xterm-256color");
@@ -95,6 +112,15 @@ it("decodes the visible 80×24 WebRTC QR back to the printed link on both themes
   await new Promise<void>((resolve) => terminal.write(text, resolve));
   const buffer = terminal.buffer.active;
   expect(buffer.baseY).toBe(0);
+  for (const [row, note] of instructions.entries()) {
+    expect(buffer.getLine(row)!.translateToString(true, 47) === note).toBe(true);
+  }
+  expect(
+    buffer.getLine(21)!.translateToString(true, 47) === "Or open this private link:",
+  ).toBe(true);
+  expect(buffer.getLine(22)!.translateToString(true, 47) === link.slice(0, 33)).toBe(
+    true,
+  );
   const visible = Array.from({ length: 24 }, (_, y) =>
     buffer.getLine(y)!.translateToString(true),
   ).join("");
@@ -108,7 +134,7 @@ it("decodes the visible 80×24 WebRTC QR back to the printed link on both themes
 
 it("puts the link on its own line when there is room", () => {
   const text = invitationText(example, { ...display, columns: 120, rows: 30 });
-  expect(text.startsWith(heading + "\n\x1b[")).toBe(true);
+  expect(text.split("\n")[0]?.endsWith(instructions[0]!)).toBe(true);
   expect(text.endsWith("\x1b[0m\n" + example + "\n")).toBe(true);
 });
 
@@ -116,7 +142,7 @@ it("prints plain text when the QR or link would scroll out of view", () => {
   for (const [columns, rows] of [
     [44, 60],
     [80, 23],
-    [74, 24],
+    [78, 24],
   ] as const) {
     expect(invitationText(example, { ...display, columns, rows })).toBe(
       heading + "\n" + example + "\n",
