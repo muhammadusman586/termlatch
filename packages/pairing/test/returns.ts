@@ -1,3 +1,4 @@
+import { createSocket } from "node:dgram";
 import { attended } from "../../../apps/agent/src/attended.ts";
 import type { Shell } from "../../../apps/agent/src/shell.ts";
 import { readReturn, returnFrame, MAX_FRAME_BYTES } from "@termlatch/protocol";
@@ -23,6 +24,7 @@ import type { Fault } from "./return-page.ts";
 
 declare global {
   interface Window {
+    forwardPort: (port: number) => Promise<number>;
     trial: typeof import("./return-page.ts");
   }
 }
@@ -482,4 +484,77 @@ export function returnCases(browser: () => Browser) {
       clock.mockRestore();
     }
   }, 15000);
+  it("detaches when only the Mac loses inbound packets and the phone still receives heartbeats", async () => {
+    const f = await session(browser());
+    const path = createSocket("udp4");
+    path.bind(0, "127.0.0.1");
+    await once(path, "listening");
+    onTestFinished(() => {
+      path.close();
+    });
+    let mac = 0,
+      phone = 0,
+      drop = false,
+      discarded = 0,
+      received = 0;
+    path.on("message", (packet, from) => {
+      if (from.address !== "127.0.0.1" || !mac) return;
+      if (from.port === mac) {
+        if (phone) path.send(packet, phone, "127.0.0.1");
+        return;
+      }
+      if (!phone) phone = from.port;
+      if (phone !== from.port) return;
+      if (drop) {
+        discarded++;
+        return;
+      }
+      received++;
+      path.send(packet, mac, "127.0.0.1");
+    });
+    await f.page.exposeFunction("forwardPort", (port: number) => {
+      if (!Number.isInteger(port) || port < 1024 || port > 65535 || mac)
+        throw Error("Invalid test port");
+      mac = port;
+      return path.address().port;
+    });
+    await f.page.evaluate(() => {
+      const native: (
+        this: RTCPeerConnection,
+        description: RTCSessionDescriptionInit,
+      ) => Promise<void> = RTCPeerConnection.prototype.setRemoteDescription;
+      RTCPeerConnection.prototype.setRemoteDescription = async function (description) {
+        const sdp = description.sdp;
+        const candidate = sdp?.match(/^a=candidate:.* 127\.0\.0\.1 (\d+) typ host.*$/m);
+        if (!candidate || !sdp) throw Error("Expected loopback answer");
+        const port = await window.forwardPort(Number(candidate[1]));
+        return native.call(this, {
+          ...description,
+          sdp: sdp.replace(
+            candidate[0],
+            candidate[0].replace(" " + candidate[1] + " typ", " " + port + " typ"),
+          ),
+        });
+      };
+    });
+    await f.approve("partition");
+    await vi.waitFor(() => expect(f.shell.resume).toHaveBeenCalledOnce(), {
+      timeout: 6000,
+    });
+    expect(received).toBeGreaterThan(0);
+    drop = true;
+    await f.page.waitForFunction(() => window.trial.seen.pulses > 0, null, {
+      timeout: 8000,
+    });
+    expect((await seen(f.page)).closed).toBe(false);
+    await vi.waitFor(() => expect(f.rooms.length).toBe(2), { timeout: 8000 });
+    expect(discarded).toBeGreaterThan(0);
+    expect(f.shell.pause).toHaveBeenCalledTimes(2);
+    drop = false;
+    f.owner.stop();
+    await f.owner.done;
+    expect(f.shell.stop).toHaveBeenCalledOnce();
+    expect(f.shell.write).not.toHaveBeenCalled();
+    await f.refuseBoth();
+  }, 30000);
 }

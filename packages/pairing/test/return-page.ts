@@ -64,7 +64,6 @@ export function begin(record: ReturnRecord, fault: Fault) {
         const msg = readReturn(data);
         if (msg?.t === "alive" && fault === "partition") {
           seen.pulses++;
-          return;
         }
         if (
           (msg?.t === "return-proof" && (fault === "proof" || fault === "extra")) ||
