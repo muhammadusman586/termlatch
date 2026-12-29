@@ -26,10 +26,12 @@ export function startSession(channel: Channel, mode: Mode, open: (size: Size) =>
   let outstanding = 0;
   const pending = new Map<number, number>();
 
+  let closing: Promise<void> | undefined;
   function stop() {
-    if (stopped) return;
+    if (stopped) return closing;
     stopped = true;
-    shell.stop();
+    closing = shell.stop();
+    return closing;
   }
 
   function abort() {
