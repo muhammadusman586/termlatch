@@ -1,0 +1,25 @@
+# Mac agent
+
+Use Node 24 and pnpm 10. From the workspace root, install dependencies and build the web page in `apps/web/dist` first. The page comes from #2.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build
+pnpm --filter @termlatch/agent start
+```
+
+The command prints a private link in the launching terminal and asks macOS to open it. Keep that terminal open. The link works on this Mac for five minutes. The first valid request consumes it, even if you decline.
+
+- Enter `view` to allow output only.
+- Enter `type` to allow typing and resizing. The new shell has your account's permissions.
+- Enter anything else, press Return or wait 60 seconds to deny.
+
+Press Ctrl+C in the launching terminal to disconnect. Closing the page ends the session. Child processes may outlive the shell. Start the command again for a new link.
+
+## Tests
+
+Run `pnpm check`. The integration tests run the prompt inside a PTY with a temporary page, isolated shell startup files and a WebSocket client.
+
+For browser automation, start `node apps/agent/src/cli.ts --no-open` under a PTY from the workspace root. This suppresses the browser launch only. Read the link in memory, navigate to it and wait for the approval prompt before writing `type\r` or `view\r`. Never record the PTY, link or terminal contents.
+
+The agent serves bundled scripts only. Inline style rules support xterm's dynamic styles. HTTP navigation requires the exact host and checks Origin when present. The WebSocket upgrade requires both headers and the exact path `/terminal`.
