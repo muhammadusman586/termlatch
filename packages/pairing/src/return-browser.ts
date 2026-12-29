@@ -26,12 +26,31 @@ import { savedPhone, save, loadKey, forget } from "./phone-store.ts";
 import { terminalSender } from "./sender.ts";
 
 export type Screen = { rendered: number; acknowledged: number; pending: boolean };
+type ReturnWindow = { id: string; deadline: number; attempts: number; retry: boolean };
+let current: ReturnWindow | undefined;
+function claim() {
+  const saved = savedPhone();
+  if (!saved) return;
+  if (!current || current.id !== saved.id) {
+    current = { id: saved.id, deadline: Date.now() + 60000, attempts: 0, retry: true };
+  }
+  if (!current.retry) return;
+  current.retry = false;
+  return { saved, window: current };
+}
 export function returnTerminal(
   showCode: (code: string) => void,
   events: TerminalEvents,
   screen?: Screen,
 ) {
-  const deadline = Date.now() + 60000;
+  let claimResult: ReturnType<typeof claim>;
+  try {
+    claimResult = claim();
+  } catch {
+    claimResult = undefined;
+  }
+  const attempt = claimResult?.window;
+  const deadline = attempt?.deadline ?? 0;
   const seq =
     screen && !screen.pending && screen.rendered === screen.acknowledged
       ? screen.rendered
@@ -54,8 +73,7 @@ export function returnTerminal(
     dc: RTCDataChannel | undefined;
   let sender: ReturnType<typeof terminalSender> | undefined;
   let record: ReturnRecord | undefined;
-  let attempts = 0,
-    epoch = 0,
+  let epoch = 0,
     through = 0,
     lastPulse = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
@@ -68,6 +86,7 @@ export function returnTerminal(
   }
   function end(reason: TerminalEnd) {
     if (phase === "ended") return;
+    if (phase === "active" && current === attempt) current = undefined;
     phase = "ended";
     clearInterval(timer);
     clearTimeout(retry);
@@ -178,9 +197,8 @@ export function returnTerminal(
     events.text(data);
   }
   async function start() {
-    const found = savedPhone();
-    if (!found) return fail();
-    const saved = found;
+    if (!claimResult || !live()) return fail();
+    const { saved, window: budget } = claimResult;
     const network = pageNetwork(location.origin);
     const mac = await verifier(saved.mac);
     const phone = await loadKey(saved.phone);
@@ -242,10 +260,10 @@ export function returnTerminal(
       if (!msg || JSON.stringify(msg) !== data) return fail();
       if (phase === "joining") {
         if (msg?.t === "busy") return end("busy");
-        if (msg?.t === "early" && attempts < 4) {
+        if (msg?.t === "early" && budget.attempts < 4) {
           ws = undefined;
           socket.close();
-          retry = setTimeout(join, 1000 * 2 ** attempts + Math.random() * 500);
+          retry = setTimeout(join, 1000 * 2 ** budget.attempts + Math.random() * 500);
           return;
         }
         if (msg?.t !== "challenge") return fail();
@@ -309,24 +327,40 @@ export function returnTerminal(
     }
     function join() {
       if (!live()) return fail();
-      attempts++;
+      budget.attempts++;
+      function unavailable() {
+        if (phase === "joining" && budget.attempts < 4 && live()) budget.retry = true;
+        fail();
+      }
+      if (!navigator.onLine) return unavailable();
+      let opened = false;
       const socket = new WebSocket(network.signal);
       ws = socket;
       socket.onopen = () => {
+        opened = true;
         if (socket === ws && live())
           socket.send(frame({ t: "return-join", v: 1, room: r }));
       };
       socket.onmessage = (event) => void handle(socket, event.data).catch(fail);
-      socket.onclose = socket.onerror = () => {
-        if (socket === ws) fail();
+      socket.onclose = (event) => {
+        if (socket !== ws || !live()) return;
+        if (!navigator.onLine || (opened && event.code === 1006)) return unavailable();
+        fail();
+      };
+      socket.onerror = () => {
+        if (socket === ws && !navigator.onLine) unavailable();
       };
     }
     join();
   }
-  void start().catch(fail);
+  void Promise.resolve().then(start).catch(fail);
   return {
     send,
     done: done.promise,
+    deadline,
+    get canRetry() {
+      return !!attempt && attempt === current && attempt.retry && Date.now() < deadline;
+    },
     close() {
       if (phase === "active" && dc?.readyState === "open") {
         try {

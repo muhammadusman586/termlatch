@@ -118,3 +118,13 @@ export function begin(record: ReturnRecord, fault: Fault) {
     },
   );
 }
+export function tryReturn() {
+  seen.closed = false;
+  return returnTerminal(window.display, {
+    text() {},
+    binary() {},
+    close() {
+      seen.closed = true;
+    },
+  });
+}

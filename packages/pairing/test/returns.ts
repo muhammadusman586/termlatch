@@ -279,6 +279,12 @@ export function returnCases(browser: () => Browser) {
     await f.page.evaluate(() => window.trial.extra());
     await stopped.done;
     expect(f.prompt).not.toHaveBeenCalled();
+    await f.page.waitForFunction(() => window.trial.seen.closed);
+    const next = await f.page.evaluate(async () => {
+      const retry = window.trial.tryReturn();
+      return [await retry.done, retry.canRetry, retry.deadline];
+    });
+    expect(next).toEqual(["failed", false, 0]);
     expect(await seen(f.page)).toMatchObject({ code: 0, frames: 0, grant: 0 });
   }, 15000);
   it("reserves once under simultaneous signed offers and never transfers to the losing tab", async () => {
@@ -426,6 +432,38 @@ export function returnCases(browser: () => Browser) {
       }
       expect((await seen(f.page)).frames).toBe(fault === "saved" ? 0 : 33);
       await f.refuseBoth();
+    },
+    15000,
+  );
+  it.each([false, true])(
+    "lets an offline phone retry only inside its original window (expired %s)",
+    async (expired) => {
+      const f = await session(browser());
+      await f.page.context().setOffline(true);
+      const first = await f.page.evaluate(async (record) => {
+        sessionStorage.setItem("termlatch-phone-v1", JSON.stringify(record));
+        const attempt = window.trial.tryReturn();
+        const end = await attempt.done;
+        return { end, canRetry: attempt.canRetry, deadline: attempt.deadline };
+      }, f.record);
+      expect(first.end).toBe("failed");
+      expect(first.canRetry).toBe(true);
+      expect(f.rooms[0]!.offers).toHaveLength(0);
+      await f.page.context().setOffline(false);
+      const second = await f.page.evaluate((expired) => {
+        if (expired) window.trial.wakeLate();
+        const retry = window.trial.tryReturn();
+        return retry.deadline;
+      }, expired);
+      expect(second).toBe(first.deadline);
+      if (expired) {
+        await f.page.waitForFunction(() => window.trial.seen.closed);
+        expect(f.rooms[0]!.offers.length).toBe(0);
+        expect(f.notices.length).toBe(1);
+      } else {
+        await f.code.promise;
+        expect(f.rooms[0]!.offers.length).toBe(1);
+      }
     },
     15000,
   );
