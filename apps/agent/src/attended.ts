@@ -155,6 +155,8 @@ export function attended(
     if (!["enrol", "keys", "saving"].includes(phase)) return stop();
     clearTimeout(timer);
     phase = "ordinary";
+    session.disableRecovery();
+    expected = "";
     pending = undefined;
     mac = phone = undefined;
     notice("Phone return unavailable · disconnect stops the shell");

@@ -18,7 +18,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function setup() {
+async function initialSession() {
   const control = new AbortController();
   const close = vi.fn();
   const activate = vi.fn(() => true);
@@ -72,10 +72,44 @@ async function setup() {
       digest: await digest(record),
     });
   }
+  return {
+    owner,
+    shell,
+    output,
+    exit,
+    control,
+    saved,
+    frames,
+    replacements,
+    close,
+    activate,
+    get hooks() {
+      return hooks;
+    },
+    get deadline() {
+      return deadline;
+    },
+  };
+}
+async function setup() {
+  const first = await initialSession();
+  const {
+    owner,
+    output,
+    control,
+    frames,
+    saved,
+    replacements,
+    close,
+    activate,
+    shell,
+    exit,
+  } = first;
   owner.receive(await saved(1));
   output(Buffer.from("history"));
   frames.length = 0;
   control.abort();
+  const { hooks, deadline } = first;
   expect(hooks.eligible(1)).toBe(false);
   expect(hooks.eligible(0)).toBe(true);
   expect(hooks.eligible(null)).toBe(true);
@@ -195,3 +229,20 @@ it.each(["input", "reply", "output", "timer", "loss"])(
     expect(s.shell.stop).toHaveBeenCalledOnce();
   },
 );
+
+it("drops the journal on enrolment timeout but keeps the ordinary session usable", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const s = await initialSession();
+  vi.advanceTimersByTime(10000);
+  for (let seq = 1; seq <= 513; seq++) {
+    s.output(Buffer.alloc(16384));
+    s.owner.receive(JSON.stringify({ t: "ack", epoch: 1, seq }));
+  }
+  s.owner.receive(encodeInput(1, Buffer.of(1)));
+  expect(s.shell.write).toHaveBeenCalledOnce();
+  s.control.abort();
+  expect(s.shell.stop).toHaveBeenCalledOnce();
+  expect(
+    s.frames.some((data) => typeof data === "string" && data.includes("reload-off")),
+  ).toBe(false);
+});

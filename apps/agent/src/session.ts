@@ -158,6 +158,11 @@ export function startSession(
     channel.send({ t: "grant", mode, epoch: ++epoch, seq, ...size });
   }
 
+  function disableRecovery() {
+    recoverable = false;
+    history = undefined;
+  }
+
   function detach() {
     if (!recoverable || stopped) return false;
     detached = true;
@@ -217,5 +222,5 @@ export function startSession(
     release();
     return true;
   }
-  return { receive, stop, grant, detach, canResume, resume, confirm };
+  return { receive, stop, grant, disableRecovery, detach, canResume, resume, confirm };
 }
