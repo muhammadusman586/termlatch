@@ -1,0 +1,19 @@
+{
+  "name": "@termlatch/agent",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.check.json",
+    "start": "node src/cli.ts"
+  },
+  "dependencies": {
+    "@termlatch/protocol": "workspace:*",
+    "node-pty": "1.1.0",
+    "ws": "8.23.4"
+  },
+  "devDependencies": {
+    "@types/ws": "8.18.2"
+  }
+}

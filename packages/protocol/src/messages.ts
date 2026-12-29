@@ -30,6 +30,7 @@ export const agentMessageSchema = z.discriminatedUnion("t", [
     seq: counter,
     ...size,
   }),
+  z.strictObject({ t: z.literal("denied") }),
   z.strictObject({ t: z.literal("size"), ...size }),
   z.strictObject({ t: z.literal("ping"), id: counter }),
   z.strictObject({ t: z.literal("gap") }),
