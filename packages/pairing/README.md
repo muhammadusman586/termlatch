@@ -1,6 +1,6 @@
 # Local link pairing
 
-The two entry points are independent so the page can import the browser code without bundling the native Mac library. This exercise ends after a fixed text exchange. It never opens a shell.
+The two entry points are independent so the page can import the browser code without bundling the native Mac library. The default pairing check ends after a fixed text exchange. The terminal entry points keep the verified channel and close signalling after confirmation.
 
 ## Mac
 
@@ -15,6 +15,12 @@ The default prompt reads from the local TTY without echo. Enter the four digits 
 Import `pairPhone` from `@termlatch/pairing/browser`. Call `pairPhone(showCode, abortSignal)` immediately on arrival, before rendering or loading optional resources. It consumes the current URL fragment synchronously, opens the same-origin signalling socket and supplies four digits to `showCode` after channel verification. Clear the display on completion. The promise returns `busy`, `failed`, `view` or `type`. A busy phone gets no code. Device names play no role.
 
 Both peers authenticate the exact gathered offer, including its original line endings. The Mac binds to loopback and removes non-loopback candidates before applying the offer locally. The phone rejects answers containing non-loopback candidates. No STUN or TURN service is configured. This is intentionally limited to one computer.
+
+## Terminal transport
+
+For a local terminal page, pass `connect: (events) => connectTerminal(showCode, events)` to the browser session. Call it before any other code reads or removes the v1 fragment. The transport removes the fragment, handles approval and forwards text and binary frames on the same ordered channel. It deliberately skips the WebSocket open callback and its loopback hello. Clear the code display when the grant arrives or the transport closes. The returned handle provides send, close and a completion promise named done.
+
+The agent supplies the optional fourth argument of `startMac`. This callback receives the approved mode and a channel with send, close and an abort signal. It returns a receiver for terminal frames. Revocation removes the receiver and aborts local delivery synchronously before closing WebRTC. Never retry a failed pairing through the older WebSocket path.
 
 ## Checks
 

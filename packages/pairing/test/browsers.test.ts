@@ -1,3 +1,8 @@
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join as pathJoin } from "node:path";
+import { tmpdir } from "node:os";
+import { startRtcTerminal } from "../../../apps/agent/src/rtc.ts";
+import { startShell } from "../../../apps/agent/src/shell.ts";
 import { build } from "esbuild";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi, onTestFinished } from "vitest";
@@ -28,6 +33,11 @@ declare global {
     phone: typeof import("../src/browser.ts");
     display: (value: string) => void;
     cancel: AbortController;
+    grants: { epoch: number; mode: string }[];
+    transport: ReturnType<typeof window.phone.connectTerminal>;
+    bytes: number;
+    closedByMac: boolean;
+    resized: boolean;
   }
 }
 
@@ -235,4 +245,103 @@ describe.each(["chromium", "webkit"] as const)("%s pairing", (name) => {
     expect(prompt).not.toHaveBeenCalled();
     expect(displayed.mock.calls.length).toBe(0);
   }, 15000);
+
+  it.each(["type", "view"] as const)(
+    "revokes a full real shell window permanently in %s mode",
+    async (mode) => {
+      const localRoom = await local();
+      onTestFinished(() => localRoom.stop());
+      const dir = mkdtempSync(pathJoin(tmpdir(), "termlatch-rtc-"));
+      onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+      vi.stubEnv("SHELL", "/bin/bash");
+      vi.stubEnv("HOME", dir);
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
+      writeFileSync(pathJoin(dir, ".bashrc"), 'cd "$HOME"\nPS1="ready>"\n');
+      const code = Promise.withResolvers<string>();
+      const link = Promise.withResolvers<string>();
+      const page = await setup(browser, localRoom.origin, code.resolve);
+      const opened = vi.fn(startShell);
+      const mac = startRtcTerminal(
+        localRoom.origin,
+        link.resolve,
+        async (step) => (step === "code" ? code.promise : "type"),
+        opened,
+      );
+      onTestFinished(mac.revoke);
+      const url = await link.promise;
+      await page.evaluate((value) => {
+        history.replaceState(null, "", value);
+        window.grants = [];
+        window.bytes = 0;
+        window.closedByMac = false;
+        window.transport = window.phone.connectTerminal(window.display, {
+          text(value) {
+            const frame = JSON.parse(value);
+            if (frame.t === "grant") window.grants.push(frame);
+            if (frame.t === "size") window.resized = true;
+          },
+          binary(data) {
+            window.bytes += data.byteLength;
+          },
+          close() {
+            window.closedByMac = true;
+          },
+        });
+      }, url);
+      await page.waitForFunction(() => window.grants.length === 1 && window.bytes > 0);
+      expect(opened).toHaveBeenCalledOnce();
+      const shell = opened.mock.results[0]!.value as ReturnType<typeof startShell>;
+      const pause = vi.spyOn(shell, "pause");
+      const write = vi.spyOn(shell, "write");
+      const stop = vi.spyOn(shell, "stop");
+      const input = (command: string) =>
+        page.evaluate((value) => {
+          const data = new TextEncoder().encode(value);
+          const frame = new Uint8Array(data.length + 4);
+          new DataView(frame.buffer).setUint32(0, window.grants.at(-1)!.epoch);
+          frame.set(data, 4);
+          window.transport.send(frame);
+        }, command);
+      await input("touch accepted; head -c 1048576 /dev/zero\r");
+      await page.waitForFunction(() => window.bytes >= 256 * 1024);
+      expect(existsSync(pathJoin(dir, "accepted"))).toBe(true);
+      expect(pause).toHaveBeenCalledOnce();
+      if (mode === "view") {
+        mac.viewOnly();
+        await page.waitForFunction(() => window.grants.length === 2);
+        const grants = await page.evaluate(() => window.grants);
+        expect(grants[0]?.mode).toBe("type");
+        expect(grants[1]?.mode).toBe("view");
+        expect(grants[1]!.epoch).toBeGreaterThan(grants[0]!.epoch);
+        await input("touch forbidden\r");
+      } else {
+        await page.evaluate(() =>
+          window.transport.send(
+            JSON.stringify({
+              t: "resize",
+              cols: 100,
+              rows: 35,
+              epoch: window.grants[0]!.epoch,
+            }),
+          ),
+        );
+        await page.waitForFunction(() => window.resized);
+      }
+      const bytes = await page.evaluate(() => window.bytes);
+      mac.revoke();
+      expect(stop).toHaveBeenCalledOnce();
+      await input("touch revoked\r");
+      await page.waitForFunction(() => window.closedByMac);
+      expect(await page.evaluate(() => window.bytes)).toBe(bytes);
+      expect(write).toHaveBeenCalledOnce();
+      expect(await mac.done).toBe("type");
+      expect(await join(page, url)).toBe("failed");
+      expect(opened).toHaveBeenCalledOnce();
+      expect(existsSync(pathJoin(dir, "forbidden"))).toBe(false);
+      expect(existsSync(pathJoin(dir, "revoked"))).toBe(false);
+    },
+    20000,
+  );
 });
