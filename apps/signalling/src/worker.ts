@@ -1,132 +1,131 @@
-import { MAX_FRAME_BYTES, parseSignal, type Signal } from "@termlatch/protocol";
+import { DurableObject } from "cloudflare:workers";
+import { parseSignal } from "@termlatch/protocol";
 import { Admission, lifetime } from "./limits.js";
 import { RoomState, type Peer } from "./room.js";
 
 interface Env {
-  ROOMS: DurableObjectNamespace;
+  ASSETS?: Fetcher;
+  RELAY: DurableObjectNamespace;
+  TRIAL_ORIGIN: string;
   ROOM_TTL_MS?: string;
 }
 
-const admission = new Admission();
-
-function upgrade(handle: (ws: WebSocket) => void) {
-  const pair = new WebSocketPair();
-  pair[1].accept();
-  handle(pair[1]);
-  return new Response(null, { status: 101, webSocket: pair[0] });
-}
-
-function close(ws: WebSocket) {
-  if (ws.readyState !== WebSocket.CLOSED) ws.close(1000);
-}
-
-export class Room {
-  private state = new RoomState();
+export class Trial extends DurableObject<Env> {
+  private admission = new Admission();
+  private rooms = new Map<string, RoomState>();
   private ttl: number;
 
-  constructor(_ctx: DurableObjectState, env: Env) {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
     const ms = Number(env.ROOM_TTL_MS);
     this.ttl = ms > 0 && ms < lifetime ? ms : lifetime;
   }
 
   fetch(request: Request) {
-    const register = new URL(request.url).pathname === "/register";
-    return upgrade((ws) => {
-      const peer: Peer = {
-        send: (frame: Signal) => ws.send(JSON.stringify(frame)),
-        close: () => close(ws),
-      };
-      ws.addEventListener("message", (event) => this.state.receive(peer, event.data));
-      const disconnect = () => {
-        close(ws);
-        this.state.disconnect(peer);
-      };
-      ws.addEventListener("close", disconnect);
-      ws.addEventListener("error", disconnect);
-      const accepted = register
-        ? this.state.register(peer, this.ttl)
-        : this.state.join(peer);
-      if (!accepted) peer.close();
+    const ip = request.headers.get("Client-IP");
+    if (!ip || !this.admission.enter(ip)) return new Response(null, { status: 429 });
+    const pair = new WebSocketPair();
+    const ws = pair[1];
+    ws.accept();
+    let room: RoomState | undefined;
+    let ended = false;
+    let frames = 0;
+    const timer = setTimeout(stop, 5000);
+    const admission = this.admission;
+    const peer: Peer = {
+      send: (frame) => ws.send(JSON.stringify(frame)),
+      close: stop,
+    };
+
+    function stop() {
+      if (ended) return;
+      ended = true;
+      clearTimeout(timer);
+      admission.leave();
+      room?.disconnect(peer);
+      if (ws.readyState !== WebSocket.CLOSED) ws.close(1000);
+    }
+
+    ws.addEventListener("close", stop);
+    ws.addEventListener("error", stop);
+    ws.addEventListener("message", ({ data }) => {
+      if (ended) return;
+      if (++frames > 8) return stop();
+      if (room) return room.receive(peer, data);
+      clearTimeout(timer);
+      const first = parseSignal(data);
+      if (first?.t !== "register" && first?.t !== "join") return stop();
+      const id = first.room;
+      if (first.t === "join") {
+        room = this.rooms.get(id);
+        if (!room?.join(peer)) stop();
+        return;
+      }
+      if (this.rooms.size >= 8 || !this.admission.register(ip, id)) return stop();
+      room = new RoomState(() => this.rooms.delete(id));
+      this.rooms.set(id, room);
+      room.register(peer, this.ttl);
+      room.receive(peer, JSON.stringify({ t: "challenge", body: first.body }));
     });
+    return new Response(null, { status: 101, webSocket: pair[0] });
   }
 }
 
-function bridge(client: WebSocket, ip: string, rooms: DurableObjectNamespace) {
-  let upstream: WebSocket | undefined;
-  let ended = false;
-  let frames = 0;
-  const timer = setTimeout(stop, 5000);
-
-  function stop() {
-    if (ended) return;
-    ended = true;
-    clearTimeout(timer);
-    admission.leave();
-    close(client);
-    if (upstream) close(upstream);
-  }
-
-  async function route(data: unknown) {
-    const first = parseSignal(data);
-    if (first?.t !== "register" && first?.t !== "join") return stop();
-    if (!admission.route(ip, first.room, first.t === "register")) return stop();
-    const room = rooms.getByName(first.room);
-    const response = await room.fetch("https://room.internal/" + first.t, {
-      headers: { Upgrade: "websocket" },
-    });
-    const ws = response.webSocket;
-    if (!ws) return stop();
-    ws.accept();
-    if (ended) return close(ws);
-    clearTimeout(timer);
-    upstream = ws;
-    ws.addEventListener("close", stop);
-    ws.addEventListener("error", stop);
-    ws.addEventListener("message", (event) => client.send(event.data));
-    if (first.t === "register") {
-      const challenge: Signal = { t: "challenge", body: first.body };
-      ws.send(JSON.stringify(challenge));
-    }
-  }
-
-  client.addEventListener("close", stop);
-  client.addEventListener("error", stop);
-  client.addEventListener("message", ({ data }) => {
-    if (ended) return;
-    if (++frames === 1) {
-      void route(data).catch(stop);
-      return;
-    }
-    if (
-      !upstream ||
-      frames > 8 ||
-      typeof data !== "string" ||
-      data.length > MAX_FRAME_BYTES ||
-      new TextEncoder().encode(data).length > MAX_FRAME_BYTES
-    )
-      return stop();
-    upstream.send(data);
-  });
+async function asset(req: Request, url: URL, assets: Fetcher) {
+  const socket = url.protocol === "https:" ? "wss" : "ws";
+  if (url.pathname === "/") url.pathname = "/index.html";
+  const file = await assets.fetch(url, { method: req.method });
+  const headers = new Headers(file.headers);
+  headers.set(
+    "Content-Security-Policy",
+    [
+      "default-src 'none'",
+      "base-uri 'none'",
+      "frame-ancestors 'none'",
+      "form-action 'none'",
+      "script-src 'self'",
+      "style-src 'self' 'unsafe-inline'",
+      "font-src 'self'",
+      "img-src 'self'",
+      `connect-src ${socket}://${url.host}/signal`,
+    ].join("; "),
+  );
+  headers.set("Cache-Control", "no-store");
+  headers.set("Referrer-Policy", "no-referrer");
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("X-Frame-Options", "DENY");
+  headers.set("Cross-Origin-Resource-Policy", "same-origin");
+  headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  return new Response(file.body, { status: file.status, headers });
 }
 
 export default {
   fetch(req, env) {
     const url = new URL(req.url);
+    if (!env.TRIAL_ORIGIN) return new Response(null, { status: 503 });
+    const local =
+      env.TRIAL_ORIGIN === "loopback" &&
+      url.hostname === "127.0.0.1" &&
+      url.protocol === "http:";
     if (
-      req.method !== "GET" ||
-      url.pathname !== "/signal" ||
-      url.search ||
-      req.headers.get("Upgrade")?.toLowerCase() !== "websocket"
-    )
-      return new Response(null, { status: 400 });
-    if (
-      url.hostname !== "127.0.0.1" ||
       req.headers.get("Host") !== url.host ||
-      req.headers.get("Origin") !== url.origin
+      (!local && (url.protocol !== "https:" || url.origin !== env.TRIAL_ORIGIN))
     )
       return new Response(null, { status: 403 });
-    const ip = req.headers.get("CF-Connecting-IP") ?? "local";
-    if (!admission.enter(ip)) return new Response(null, { status: 429 });
-    return upgrade((client) => bridge(client, ip, env.ROOMS));
+    if (url.search || (req.method !== "GET" && req.method !== "HEAD"))
+      return new Response(null, { status: 400 });
+    const upgrade = req.headers.get("Upgrade");
+    if (url.pathname !== "/signal") {
+      if (upgrade || !env.ASSETS) return new Response(null, { status: 404 });
+      return asset(req, url, env.ASSETS);
+    }
+    if (req.method !== "GET" || upgrade?.toLowerCase() !== "websocket")
+      return new Response(null, { status: 400 });
+    const ip = req.headers.get("CF-Connecting-IP") ?? (local ? "local" : null);
+    if (!ip || req.headers.get("Origin") !== url.origin)
+      return new Response(null, { status: 403 });
+    return env.RELAY.getByName("trial").fetch("https://relay.internal/signal", {
+      headers: { Upgrade: "websocket", "Client-IP": ip },
+    });
   },
 } satisfies ExportedHandler<Env>;
