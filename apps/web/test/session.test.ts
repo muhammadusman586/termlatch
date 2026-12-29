@@ -168,9 +168,92 @@ describe("type mode", () => {
     expect(messages()).toEqual([{ t: "pong", epoch: 8, id: 3 }]);
   });
 
-  it("refuses a grant that reuses an epoch", () => {
-    grant("type", 7, 41);
+  it.each([7, 6])("refuses epoch %i after epoch 7", (epoch) => {
+    grant("type", epoch, 41);
+    session.type(bytes("x"));
     expect(states.at(-1)).toEqual({ name: "lost", granted: true, reason: "invalid" });
+    expect(sent).toEqual([]);
+  });
+
+  it.each([40, 42])("refuses a later grant at %i when 41 was received", (seq) => {
+    grant("type", 8, seq);
+    session.type(bytes("x"));
+    expect(states.at(-1)).toEqual({ name: "lost", granted: true, reason: "invalid" });
+    expect(sent).toEqual([]);
+  });
+
+  it("repeats the ack in the new epoch, because the agent drops the old one", async () => {
+    events.binary(bytes("a"));
+    await finishWrite();
+    grant("view", 8, 42);
+    await settle();
+    expect(messages()).toEqual([
+      { t: "ack", epoch: 7, seq: 42 },
+      { t: "ack", epoch: 8, seq: 42 },
+    ]);
+  });
+
+  it("acks output from before a grant in the new epoch", async () => {
+    events.binary(bytes("a"));
+    grant("view", 8, 42);
+    await finishWrite();
+    expect(messages()).toEqual([{ t: "ack", epoch: 8, seq: 42 }]);
+  });
+
+  it.each(["type", "view"] as const)(
+    "drops input and replies to output from before a new type grant, from %s",
+    async (before) => {
+      if (before === "view") grant("view", 8, 41);
+      events.binary(bytes("query"));
+      grant("type", 9, 42);
+      session.type(bytes("old reply"));
+      session.resize({ cols: 90, rows: 30 });
+      expect(sent).toEqual([]);
+      await finishWrite();
+      session.type(bytes("new"));
+      expect(frames()).toEqual([{ epoch: 9, data: bytes("new") }]);
+      expect(states.at(-1)).toEqual({ name: "connected", mode: "type" });
+    },
+  );
+
+  it("shows a new view grant at once, before earlier output is drawn", () => {
+    events.binary(bytes("slow"));
+    grant("view", 8, 42);
+    expect(states.at(-1)).toEqual({ name: "connected", mode: "view" });
+  });
+
+  it("does not allow typing when a view grant overtakes a type grant", async () => {
+    events.binary(bytes("slow"));
+    grant("type", 8, 42);
+    grant("view", 9, 42);
+    await finishWrite();
+    session.type(bytes("x"));
+    expect(frames()).toEqual([]);
+    expect(states.at(-1)).toEqual({ name: "connected", mode: "view" });
+  });
+
+  it.each([
+    ["ended", () => receive({ t: "exit", code: 0 })],
+    ["lost", () => events.close()],
+    ["left", () => session.leave()],
+  ])("stays %s when a waiting type grant is reached", async (name, act) => {
+    events.binary(bytes("slow"));
+    grant("type", 8, 42);
+    act();
+    await finishWrite();
+    session.type(bytes("x"));
+    expect(states.at(-1)!.name).toBe(name);
+    expect(frames()).toEqual([]);
+  });
+
+  it("asks for its size again after a grant that replaced it", () => {
+    session.resize({ cols: 100, rows: 30 });
+    grant("type", 8, 41);
+    session.resize({ cols: 100, rows: 30 });
+    expect(messages().filter((message) => message?.t === "resize")).toEqual([
+      { t: "resize", epoch: 7, cols: 100, rows: 30 },
+      { t: "resize", epoch: 8, cols: 100, rows: 30 },
+    ]);
   });
 
   it("refuses an oversize output frame", () => {
