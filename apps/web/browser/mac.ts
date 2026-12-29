@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { connect, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -11,10 +11,13 @@ import { local } from "../../signalling/local.ts";
 import { test as base } from "./setup.js";
 
 const root = join(import.meta.dirname, "pairing-page");
+const dist = join(import.meta.dirname, "../dist");
 const types: Record<string, string> = {
   ".css": "text/css",
   ".html": "text/html",
   ".js": "text/javascript",
+  ".svg": "image/svg+xml",
+  ".woff2": "font/woff2",
 };
 
 type Files = Map<string, string | Buffer>;
@@ -23,11 +26,11 @@ type Mac = {
   home: string;
   shells: ReturnType<typeof startShell>[];
   agent: ReturnType<typeof startRtcTerminal>;
+  answer(): void;
 };
-type Pair = (
-  answers: { code?: string; mode: string; hold?: boolean },
-  page: Page,
-) => Promise<Mac>;
+type Answers = { code?: string; mode: string; hold?: "code" | "mode" };
+type Pair = (answers: Answers, page: Page) => Promise<Mac>;
+type Site = "logic" | "page";
 
 async function listen(files: Files): Promise<{ origin: string; stop(): Promise<void> }> {
   const signalling = await local();
@@ -40,6 +43,8 @@ async function listen(files: Files): Promise<{ origin: string; stop(): Promise<v
         "default-src 'none'",
         "script-src 'self'",
         "style-src 'self' 'unsafe-inline'",
+        "font-src 'self'",
+        "img-src 'self'",
         `connect-src ws://${request.headers.host}/signal`,
       ].join("; "),
     });
@@ -80,10 +85,16 @@ async function bundle(): Promise<Files> {
   );
 }
 
-export const test = base.extend<{ pair: Pair }, { local: string }>({
+function built(): Files {
+  const paths = globSync("**/*.*", { cwd: dist });
+  return new Map(paths.map((path) => [`/${path}`, readFileSync(join(dist, path))]));
+}
+
+export const test = base.extend<{ pair: Pair }, { local: string; site: Site }>({
+  site: ["logic", { option: true, scope: "worker" }],
   local: [
-    async ({}, use) => {
-      const { origin, stop } = await listen(await bundle());
+    async ({ site }, use) => {
+      const { origin, stop } = await listen(site === "page" ? built() : await bundle());
       await use(origin);
       await stop();
     },
@@ -97,12 +108,14 @@ export const test = base.extend<{ pair: Pair }, { local: string }>({
     const agents: Mac["agent"][] = [];
     await use(async ({ code, mode, hold }, page) => {
       const link = Promise.withResolvers<string>();
+      const held = Promise.withResolvers<void>();
       const shells: Mac["shells"] = [];
       const agent = startRtcTerminal(
         origin,
         link.resolve,
         async (step, signal) => {
-          if (hold) await new Promise((done) => signal.addEventListener("abort", done));
+          signal.addEventListener("abort", () => held.resolve());
+          if (step === hold) await held.promise;
           return step === "mode" ? mode : (code ?? (await shownCode(page)));
         },
         (size) => {
@@ -112,7 +125,7 @@ export const test = base.extend<{ pair: Pair }, { local: string }>({
         },
       );
       agents.push(agent);
-      return { link: await link.promise, home, shells, agent };
+      return { link: await link.promise, home, shells, agent, answer: held.resolve };
     });
     for (const agent of agents) {
       agent.revoke();
@@ -130,12 +143,13 @@ export const test = base.extend<{ pair: Pair }, { local: string }>({
 });
 
 export async function shownCode(page: Page): Promise<string> {
-  let code: string | undefined;
+  let code: string | null | undefined;
   await expect
     .poll(async () => {
       code = await page.evaluate(() => {
-        const state = window.states.find((item) => item.name === "code");
-        return state?.name === "code" ? state.code : undefined;
+        const state = window.states?.find((item) => item.name === "code");
+        if (state?.name === "code") return state.code;
+        return document.querySelector("#caps")?.textContent;
       });
       return code;
     })

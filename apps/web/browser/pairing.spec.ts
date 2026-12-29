@@ -1,5 +1,4 @@
 import { expect, type Page } from "@playwright/test";
-import { readCheck } from "@termlatch/protocol";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { shownCode, test } from "./mac.js";
@@ -10,11 +9,7 @@ test.skip(
   "Firefox does not reach a WebRTC peer that listens on loopback only",
 );
 
-const signals = readCheck('{"t":"stopped"}') !== undefined;
-const cutOff = signals
-  ? { name: "revoked" }
-  : { name: "lost", granted: true, reason: "closed" };
-const paired = signals ? ["code", "accepted", "connected"] : ["code", "connected"];
+const paired = ["code", "accepted", "connected"];
 const names = (page: Page) =>
   page.evaluate(() => window.states.map((state) => state.name));
 const last = (page: Page) => page.evaluate(() => window.states.at(-1));
@@ -70,7 +65,7 @@ test("pairs with the real agent, types and keeps the key to itself", async ({
     expect(text).not.toContain(key);
 
   agent.revoke();
-  await expect.poll(() => last(page)).toEqual(cutOff);
+  await expect.poll(() => last(page)).toEqual({ name: "revoked" });
 });
 
 test("stops output and input at once when the Mac revokes", async ({ page, pair }) => {
@@ -86,7 +81,7 @@ test("stops output and input at once when the Mac revokes", async ({ page, pair 
     write(data);
   };
   agent.revoke();
-  await expect.poll(() => last(page)).toEqual(cutOff);
+  await expect.poll(() => last(page)).toEqual({ name: "revoked" });
   const received = await page.evaluate(() => window.received);
   await page.evaluate(() =>
     window.pairing!.type(new TextEncoder().encode("\u0003touch late\r")),
@@ -97,7 +92,7 @@ test("stops output and input at once when the Mac revokes", async ({ page, pair 
   expect(await page.evaluate(() => window.received)).toBe(received);
   expect(writes).toBe(0);
   expect(existsSync(join(home, "late"))).toBe(false);
-  expect(await names(page)).toEqual([...paired, cutOff.name]);
+  expect(await names(page)).toEqual([...paired, "revoked"]);
 });
 
 test("keeps output flowing and stops typing after a second, view grant", async ({
@@ -157,7 +152,7 @@ test("fails on a wrong code and opens no shell", async ({ page, pair }) => {
 });
 
 test("tells a second browser that the link is busy", async ({ page, pair }) => {
-  const { link, agent } = await pair({ mode: "type", hold: true }, page);
+  const { link, agent } = await pair({ mode: "type", hold: "code" }, page);
   const second = await page.context().newPage();
   await page.goto(link);
   await shownCode(page);
