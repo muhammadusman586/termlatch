@@ -325,3 +325,26 @@ it("counts framing and resizes in the 8 MiB limit and keeps the live shell and s
   expect(s.shell.write).toHaveBeenCalledOnce();
   expect(s.shell.stop).not.toHaveBeenCalled();
 });
+
+it.each(["detached", "replaying"])("keeps a downgrade made while %s", (phase) => {
+  const s = setup("type", true);
+  s.detach();
+  if (phase === "detached") s.grant("view");
+  expect(s.resume(null)).toBe(true);
+  if (phase === "replaying") s.grant("view");
+  s.grant("type");
+  expect(s.frames.at(-1)).toMatchObject({ t: "replay", epoch: 2, through: 0 });
+  s.send("ack", { epoch: 2, seq: 0 });
+  const last = s.frames.at(-1);
+  if (!last || last instanceof Uint8Array || last.t !== "grant")
+    throw Error("Missing grant");
+  s.receive(encodeInput(last.epoch, Uint8Array.of(65)));
+  s.send("resize", { epoch: last.epoch, cols: 90, rows: 30 });
+  expect([
+    last.mode,
+    s.shell.write.mock.calls.length,
+    s.shell.resize.mock.calls.length,
+  ]).toEqual(["view", 0, 0]);
+  s.grant("type");
+  expect(s.frames.at(-1)).toBe(last);
+});

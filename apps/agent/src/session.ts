@@ -138,15 +138,10 @@ export function startSession(
   }
 
   function grant(next: Mode) {
-    if (
-      stopped ||
-      detached ||
-      replay ||
-      (recoverable && mode === "view" && next === "type")
-    )
-      return;
-    if (epoch === 0xffffffff) return abort();
+    if (stopped || (mode === "view" && next === "type")) return;
     mode = next;
+    if (detached || replay) return;
+    if (epoch === 0xffffffff) return abort();
     channel.send({ t: "grant", mode, epoch: ++epoch, seq, ...size });
   }
 
