@@ -63,12 +63,13 @@ async function transport() {
   let ready: (channel: unknown) => void;
   let gathered: (state: string) => void;
   const remote = vi.fn();
+  const closePeer = vi.fn();
   const actual = { algorithm: "sha-256", value: fingerprint };
   peer.mockImplementation(function () {
     return {
       onStateChange: vi.fn(),
       state: () => "connected",
-      close: vi.fn(),
+      close: closePeer,
       onGatheringStateChange: (callback: typeof gathered) => {
         gathered = callback;
       },
@@ -121,7 +122,16 @@ async function transport() {
   );
   vi.stubGlobal("RTCPeerConnection", browser);
   vi.stubGlobal("WebSocket", WebSocket);
-  return { browser, remote, actual, sent, deliver, leave: () => phoneLeft() };
+  return {
+    browser,
+    remote,
+    actual,
+    sent,
+    deliver,
+    closePeer,
+    leave: () => phoneLeft(),
+    deliverNext: (data: string) => phone.onmessage({ data }),
+  };
 }
 
 async function setup(pageOrigin = origin, wrong = false) {
@@ -335,4 +345,52 @@ it("waits for local shell exit before reporting completion without waiting for t
   exited.resolve();
   expect(await run.mac.done).toBe("type");
   expect(run.mac.ending).toBe("revoked");
+});
+
+it("lets a queued stop reach the phone after the shell is already cut off", async () => {
+  const run = await setup();
+  run.mode.resolve("type");
+  await run.granted.promise;
+  let notice = "";
+  run.deliver.mockImplementation((data) => {
+    notice = data;
+    return false;
+  });
+  run.mac.revoke();
+  run.mac.revoke();
+  expect(run.stop).toHaveBeenCalledOnce();
+  run.phone.send(encodeInput(1, Uint8Array.of(65)));
+  const shell = run.shell.mock.results[0]!.value;
+  shell.onOutput.mock.calls[0]![0](Buffer.from("late"));
+  shell.onExit.mock.calls[0]![0]({ exitCode: 0 });
+  await Promise.resolve();
+  expect(run.write).not.toHaveBeenCalled();
+  expect(run.sent.slice(4)).toEqual(["stopped"]);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  run.deliverNext(notice);
+  expect(await run.phone.done).toBe("stopped");
+  run.leave();
+  expect(await run.mac.done).toBe("type");
+  expect(run.closePeer).toHaveBeenCalledOnce();
+});
+
+it("keeps the Mac alive for at most 500 ms when the phone stays silent", async () => {
+  const run = await setup();
+  run.mode.resolve("type");
+  await run.granted.promise;
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  run.deliver.mockReturnValue(false);
+  const complete = vi.fn();
+  void run.mac.done.then(complete);
+  run.mac.revoke();
+  expect(run.stop).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(499);
+  run.mac.revoke();
+  expect(run.closePeer).not.toHaveBeenCalled();
+  expect(complete).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  vi.useRealTimers();
+  expect(run.closePeer).toHaveBeenCalledOnce();
+  expect(await run.mac.done).toBe("type");
+  expect(await run.phone.done).toBe("lost");
 });
