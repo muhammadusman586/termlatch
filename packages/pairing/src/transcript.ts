@@ -76,11 +76,14 @@ export async function transcript(record: ReturnRecord, a: string, step: Step) {
   if ("answer" in step) fields.push(...step.answer);
   return new TextEncoder().encode(JSON.stringify(fields));
 }
-export async function sign(key: CryptoKey, data: Uint8Array<ArrayBuffer>) {
+export async function sign(
+  key: Awaited<ReturnType<typeof verifier>>,
+  data: Uint8Array<ArrayBuffer>,
+) {
   return base64url.encode(new Uint8Array(await crypto.subtle.sign(algorithm, key, data)));
 }
 export function verifySignature(
-  key: CryptoKey,
+  key: Awaited<ReturnType<typeof verifier>>,
   data: Uint8Array<ArrayBuffer>,
   signature: string,
 ) {

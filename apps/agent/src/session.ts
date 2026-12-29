@@ -22,6 +22,7 @@ export function startSession(
   mode: Mode,
   open: (size: Size) => Shell,
   recoverable = false,
+  requireReceipt = false,
 ) {
   let history = recoverable ? journal() : undefined;
   const shell = open(initialSize);
@@ -33,6 +34,7 @@ export function startSession(
   let paused = false;
   let stopped = false;
   let detached = false;
+  let awaitingGrant = false;
   let outstanding = 0;
   const pending = new Map<number, StreamEvent>();
   let replay: { through: number; reader?: Generator<StreamEvent> } | undefined;
@@ -107,6 +109,16 @@ export function startSession(
       replay = undefined;
       grant(mode);
       if (stopped) return;
+      if (requireReceipt) {
+        awaitingGrant = true;
+        return;
+      }
+    }
+    release();
+  }
+
+  function release() {
+    if (!replay) {
       for (const frame of tail) record(frame);
       tail.length = 0;
     }
@@ -117,7 +129,7 @@ export function startSession(
   }
 
   function receive(frame: string | Uint8Array) {
-    if (stopped || detached) return;
+    if (stopped || detached || awaitingGrant) return;
     if (typeof frame !== "string") {
       const input = decodeInput(frame);
       if (!input) return abort();
@@ -149,6 +161,7 @@ export function startSession(
   function detach() {
     if (!recoverable || stopped) return false;
     detached = true;
+    if (requireReceipt) pause();
     return true;
   }
 
@@ -185,7 +198,7 @@ export function startSession(
   shell.onOutput((data) => {
     for (let i = 0; !stopped && i < data.length; i += MAX_FRAME_BYTES) {
       const frame = data.subarray(i, i + MAX_FRAME_BYTES);
-      if (!replay) record(frame);
+      if (!replay && !awaitingGrant) record(frame);
       else if (tail.length < windowBytes / MAX_FRAME_BYTES) tail.push(frame);
       else return abort();
     }
@@ -198,5 +211,11 @@ export function startSession(
     );
     channel.close();
   });
-  return { receive, stop, grant, detach, canResume, resume };
+  function confirm() {
+    if (!awaitingGrant || stopped || detached) return false;
+    awaitingGrant = false;
+    release();
+    return true;
+  }
+  return { receive, stop, grant, detach, canResume, resume, confirm };
 }

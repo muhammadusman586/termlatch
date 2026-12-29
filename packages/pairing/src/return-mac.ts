@@ -16,6 +16,7 @@ import {
   transcript,
   verifySignature,
   type Offer,
+  type verifier,
 } from "./transcript.ts";
 import { matches } from "./dtls.ts";
 import { iceSdp } from "./ice.ts";
@@ -32,8 +33,8 @@ type Hooks = {
 };
 export function returnPeer(
   record: ReturnRecord,
-  mac: CryptoKey,
-  phone: CryptoKey,
+  mac: Awaited<ReturnType<typeof verifier>>,
+  phone: Awaited<ReturnType<typeof verifier>>,
   deadline: number,
   prompt: Prompt,
   hooks: Hooks,
