@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { PROMPT_TEXT, launchAgent } from "./support/agent.ts";
+import { chromium } from "@playwright/test";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { expectScene } from "./support/browsers.ts";
+import { alive, PROMPT_TEXT, launchAgent } from "./support/agent.ts";
 import { connect } from "./support/client.ts";
 
 const slow = process.env["TERMLATCH_SLOW"] === "1";
@@ -16,6 +18,27 @@ describe.skipIf(!slow)("real timers", () => {
     await client.closed;
     expect(client.frames.texts).toEqual([{ t: "denied" }]);
     expect(agent.shellPids()).toEqual([]);
+  }, 120_000);
+
+  it("stops the shell one minute after the page went away, not before", async () => {
+    const browser = await chromium.launch();
+    onTestFinished(() => browser.close());
+    const page = await browser.newPage();
+    const agent = await launchAgent();
+    await page.goto(agent.link);
+    await agent.approve("type");
+    await expectScene(page, "typing");
+    const shells = agent.shellPids();
+    await page.close();
+    await new Promise((resolve) => setTimeout(resolve, 55_000));
+    expect(agent.hasExited()).toBe(false);
+    expect(alive(shells[0]!)).toBe(true);
+    await Promise.race([
+      agent.exited,
+      new Promise((resolve) => setTimeout(resolve, 10_000)),
+    ]);
+    expect(agent.hasExited()).toBe(true);
+    expect(alive(shells[0]!)).toBe(false);
   }, 120_000);
 
   it("stops listening after five minutes and refuses the invitation", async () => {

@@ -17,7 +17,7 @@ const asking = (page: Page) => page.locator("html");
 
 const causes = [
   "the Disconnect button",
-  "closing the page",
+  "closing the page for a minute",
   "Ctrl+C on the Mac",
 ] as const;
 
@@ -68,7 +68,7 @@ describe.each(browserNames)("%s: Disconnect and Look or Type", (name) => {
             return;
           }
         });
-        const agent = await launchAgent();
+        const agent = await launchAgent({ shiftable: true });
         const page = await browsers.page();
         await page.goto(agent.link);
         await agent.approve("type");
@@ -95,6 +95,9 @@ describe.each(browserNames)("%s: Disconnect and Look or Type", (name) => {
           await expectScene(page, "left", 3000);
         } else if (index === 1) {
           await page.close();
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          expect(agent.hasExited()).toBe(false);
+          agent.expire();
         } else {
           agent.write("\u0003");
           await expectScene(page, "lost", 3000);
