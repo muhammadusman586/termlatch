@@ -81,37 +81,74 @@ headers. Each upgrade also calls the relay. Its ordinary WebSockets keep one obj
 active even with several overlapping rooms. At 128 MB, five minutes of activity
 costs about 38 GB-s. Quotas can still be exhausted by traffic or other projects.
 
-## Local check
+## Rehearse locally
 
-On Node 24, run `pnpm install --frozen-lockfile`, `pnpm check` and `pnpm build` at
-the root. The Worker tests use the built page and simulate HTTPS on loopback.
-With Wrangler installed, check packaging from `apps/signalling` with
-`wrangler deploy --dry-run --config wrangler.json`. No account is needed.
+From a clean commit with Node 24 and pnpm 10, run the following at the clone root.
+No Cloudflare account is needed. The dry run archives HEAD into a disposable
+directory, installs from the lockfile, builds fresh assets and packages with
+the pinned Wrangler. It never publishes. The local probes use Miniflare on
+127.0.0.1 and exercise both the active and disabled Worker.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm check
+pnpm --filter @termlatch/web build
+node scripts/test-trial.mjs
+node scripts/trial.mjs dry
+```
 
 ## Owner checklist
 
-1. Approve hosting separately. Choose a Free account with MFA, check remaining
-   quotas and reserve a dedicated workers.dev subdomain. Keep automatic deploys off.
-2. Before real pairing, integrate the M1 browser transport and allow only the reviewed
-   HTTPS origin in `startMac` with the same Origin on WSS. Review non-loopback ICE
-   and run the [M1 approval tests](PLAN.md#m1-approval-test). The current page and
-   Mac are still for local use.
-3. For an approved release, use a local copy of `apps/signalling/wrangler.json`
-   beside the original. Set `vars.TRIAL_ORIGIN` to the exact HTTPS origin without
-   a trailing slash and `workers_dev` to true. Keep `preview_urls` false. Deploy
-   only the reviewed build from the owner's machine. Keep credentials out of CI.
-4. Verify headers, wrong-origin refusal, idle expiry, denial, replay and revocation
-   with fixed text first. Verify that logs and traces stay off and alternate version,
-   preview and custom URLs cannot serve the page. Test a phone on a second network
-   before allowing a terminal.
+1. Get separate approval to host. Use a dedicated Free account with MFA,
+   check quotas and disable automatic deploys. Confirm the account owns the
+   intended subdomain and that the Worker name is reserved for this trial.
+   Sign in separately with Wrangler on the Mac. The commands expect its local
+   login. Never pass credentials as arguments or put them in the repo or CI.
+2. Complete review of pairing, approval and non-loopback ICE. Run the
+   [M1 approval tests](PLAN.md#m1-approval-test) with fixed text first.
+3. Use a clean checkout of the reviewed current GitHub main tip. Replace
+   the example below with the exact account address. Both deploy and off
+   require an interactive terminal, check the tip again after confirmation
+   and require typing the full address. Deploy repeats pnpm check. Only
+   the temporary configuration enables workers.dev for deployment.
+
+```sh
+origin=https://termlatch-trial.example.workers.dev
+node scripts/trial.mjs deploy "$origin"
+```
+
+4. From the same commit supply the actual version URL, plus every preview,
+   alias or custom origin as separate arguments. Check the dashboard for all
+   routes, previews, invocation logs, Workers Logs, traces and any log exports.
+   These require explicit operator verification. Public responses cannot prove
+   private settings. Check compares page and asset bytes, strict headers and
+   both allowed and refused upgrades without joining a room. Alternate hosts
+   must deny every asset and upgrade with 403, 404 or 503. Redirects, DNS
+   errors and timeouts fail closed and need investigation.
+
+```sh
+node scripts/trial.mjs check "$origin" "$version" "$preview"
+```
+
+5. Stop on any failure. Verify idle expiry, denial, replay and revocation
+   with fixed text on a phone on a second network before allowing a terminal.
 
 ## Switch off
 
-Revoke on the Mac and stop the agent first. A direct connection can survive removal
-of signalling. Clear `TRIAL_ORIGIN` to return 503 for the page, individual files and
-new upgrades. This is the switch tested in Miniflare. Disable the public route in
-the dashboard and restore `workers_dev: false`. Check alternate URLs too, verify
-from the phone that no page or new room opens, then revoke deployment access.
+Revoke on the Mac and stop the agent first. Direct connections can survive
+removal of signalling. From reviewed current main, publish the disabled
+configuration with empty TRIAL_ORIGIN, workers.dev and previews off. Check
+all addresses again, including the previous version.
+
+```sh
+node scripts/trial.mjs off "$origin"
+node scripts/trial.mjs check-off "$origin" "$version" "$preview"
+```
+
+If packaging or publication fails, immediately disable the public route
+and any aliases in the dashboard. Verify there too that the route is off,
+confirm from the phone that neither a page nor a room opens and revoke
+deployment access.
 
 ## Alternative
 

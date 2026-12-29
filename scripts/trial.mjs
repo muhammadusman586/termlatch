@@ -19,6 +19,8 @@ function clean() {
 }
 function reviewed(revision) {
   const [main] = git(
+    "-c",
+    "credential.helper=",
     "ls-remote",
     "--exit-code",
     "https://github.com/muhammadusman586/termlatch.git",
@@ -58,16 +60,20 @@ async function run() {
       config.vars.TRIAL_ORIGIN = origin;
       config.workers_dev = true;
     }
-    writeFileSync(file, JSON.stringify(config));
+
     const env = {
       PATH: process.env.PATH,
       HOME: process.env.HOME,
+      WRANGLER_LOG_PATH: join(stage, "wrangler.log"),
+      WRANGLER_SEND_ERROR_REPORTS: "false",
       WRANGLER_SEND_METRICS: "false",
       CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: "false",
     };
     const pnpm = (...args) =>
       execFileSync("pnpm", args, { cwd: stage, stdio: "inherit", env });
     pnpm("install", "--frozen-lockfile");
+    if (action === "deploy") pnpm("check");
+    writeFileSync(file, JSON.stringify(config));
     pnpm("--filter", "@termlatch/web", "build");
     if (check) {
       await verify(origin, alternates, join(stage, "apps/web/dist"), off);
@@ -85,7 +91,7 @@ async function run() {
       execFileSync(
         join(dir, "node_modules/.bin/wrangler"),
         ["deploy", "--config", file, ...args],
-        { cwd: dir, env, stdio: "inherit" },
+        { cwd: dir, env: args.length ? { ...env, HOME: stage } : env, stdio: "inherit" },
       );
     wrangler("--dry-run");
     if (dry) return;
@@ -105,6 +111,10 @@ async function run() {
   }
 }
 run().catch((error) => {
-  console.error(error.message);
+  console.error(
+    error.code === "ERR_ASSERTION"
+      ? "Trial policy or address check failed."
+      : error.message,
+  );
   process.exitCode = 1;
 });
