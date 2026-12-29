@@ -8,7 +8,9 @@ pnpm --filter @termlatch/site preview
 pnpm --filter @termlatch/site test:browser
 ```
 
-The preview is at `http://127.0.0.1:4950/`, with the strict policy from `vite.config.ts`. Nothing is hosted yet.
+The preview is at `http://127.0.0.1:4950/`, with the strict policy from `public/vercel.json`.
+
+It is online at https://termlatch.vercel.app, on Vercel. Merging does not deploy: build, then deploy the `dist` folder.
 
 ## Keep these
 

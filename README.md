@@ -2,7 +2,9 @@
 
 Open a terminal from your Mac in a browser on another device, connected directly between the two.
 
-This is a private, personal project and the name is a working name. Nothing works end to end yet: see [the plan](docs/PLAN.md).
+**[See the landing page](https://termlatch.vercel.app)**
+
+This is a personal project and the name is a working name. It works in tests on one Mac. A real phone and two different networks are not tried yet: see [the plan](docs/PLAN.md).
 
 ## Start
 
