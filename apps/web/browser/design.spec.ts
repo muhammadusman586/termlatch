@@ -110,9 +110,11 @@ test("uses only the bundled fonts", async ({ page, agent, origin }) => {
       "/fonts/rounded-800.woff2",
       "/fonts/termlatch-mono.woff2",
     ]);
-  expect(
-    await page.evaluate(() => document.fonts.check('14.5px "Termlatch Mono"', "a│")),
-  ).toBe(true);
+  await expect
+    .poll(() =>
+      page.evaluate(() => document.fonts.check('14.5px "Termlatch Mono"', "a│")),
+    )
+    .toBe(true);
 });
 
 test("disconnects after one question", async ({ page, agent, origin }) => {
