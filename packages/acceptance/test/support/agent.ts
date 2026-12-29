@@ -44,6 +44,14 @@ export function childrenOf(pid: number): number[] {
   return result.stdout.split("\n").filter(Boolean).map(Number);
 }
 
+export function running(command: string): boolean {
+  try {
+    return execFileSync("pgrep", ["-f", command], { encoding: "utf8" }).trim() !== "";
+  } catch {
+    return false;
+  }
+}
+
 export function alive(pid: number): boolean {
   try {
     process.kill(pid, 0);

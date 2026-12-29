@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { alive, launchAgent, listeners } from "./support/agent.ts";
+import { alive, launchAgent, listeners, running } from "./support/agent.ts";
 import {
   browserNames,
   expectScene,
@@ -14,14 +14,6 @@ import {
 import { waitUntil } from "./support/client.ts";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-const running = (command: string) => {
-  try {
-    return execFileSync("pgrep", ["-f", command], { encoding: "utf8" }).trim() !== "";
-  } catch {
-    return false;
-  }
-};
 
 describe.each(browserNames)("%s: normal use", (name) => {
   const browsers = useBrowser(name);
