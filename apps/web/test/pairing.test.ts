@@ -12,6 +12,8 @@ let states: PairingState[];
 let screen: string[];
 let writes: (() => void)[];
 let closed: boolean;
+let refused: boolean;
+let refusals: string[];
 let pairing: Pairing;
 
 const receive = (message: AgentMessage) => events.text(JSON.stringify(message));
@@ -25,10 +27,15 @@ beforeEach(() => {
   screen = [];
   writes = [];
   closed = false;
+  refused = false;
+  refusals = [];
   pairing = new Pairing({
     connect: (given) => {
       events = given;
-      return { send: (data) => sent.push(data), close: () => (closed = true) };
+      return {
+        send: (data) => !refused && sent.push(data) > 0,
+        close: () => (closed = true),
+      };
     },
     screen: {
       write: (data, done) => {
@@ -39,6 +46,7 @@ beforeEach(() => {
     },
     onState: (state) => states.push(state),
     onGap: () => {},
+    onRefused: (refusal) => refusals.push(refusal),
   });
 });
 
@@ -160,6 +168,22 @@ describe("after the grant", () => {
     await settle();
     expect(states).toEqual([{ name: "ended", code: 3, signal: undefined }]);
     expect(screen).toEqual(["before", "100x30", "last words"]);
+  });
+
+  it("stays connected and passes on a refused paste", async () => {
+    refused = true;
+    pairing.type(new Uint8Array(100_000));
+    await settle();
+    expect(refusals).toEqual(["too-big"]);
+    expect(states).toEqual([]);
+  });
+
+  it("reads as revoked, not lost, when a refused ack meets the stop", async () => {
+    refused = true;
+    receive({ t: "ping", id: 1 });
+    events.close("stopped");
+    await settle();
+    expect(states).toEqual([{ name: "revoked" }]);
   });
 
   it("stays left after the close", () => {

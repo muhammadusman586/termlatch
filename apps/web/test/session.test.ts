@@ -6,7 +6,7 @@ import {
   type AgentMessage,
 } from "@termlatch/protocol";
 import { beforeEach, describe, expect, it } from "vitest";
-import { Session, type State } from "../src/session.js";
+import { Session, type Refusal, type State } from "../src/session.js";
 import type { TransportEvents } from "../src/transport.js";
 
 const invite = "a".repeat(43);
@@ -18,6 +18,8 @@ let states: State[];
 let screen: string[];
 let writes: (() => void)[];
 let gaps: number;
+let refusals: Refusal[];
+let refuses: (data: string | Uint8Array) => boolean;
 let closed: boolean;
 let session: Session;
 
@@ -39,12 +41,17 @@ beforeEach(() => {
   screen = [];
   writes = [];
   gaps = 0;
+  refusals = [];
+  refuses = () => false;
   closed = false;
   session = new Session({
     invite,
     connect: (given) => {
       events = given;
-      return { send: (data) => sent.push(data), close: () => (closed = true) };
+      return {
+        send: (data) => !refuses(data) && sent.push(data) > 0,
+        close: () => (closed = true),
+      };
     },
     screen: {
       write: (data, done) => {
@@ -55,6 +62,7 @@ beforeEach(() => {
     },
     onState: (state) => states.push(state),
     onGap: () => (gaps += 1),
+    onRefused: (refusal) => refusals.push(refusal),
   });
 });
 
@@ -273,6 +281,81 @@ describe("type mode", () => {
     session.type(bytes("x"));
     expect(states.at(-1)).toEqual({ name: "ended", code: 3, signal: undefined });
     expect(sent).toEqual([]);
+  });
+});
+
+describe("when the connection refuses to send", () => {
+  const paste = new Uint8Array(MAX_INPUT_BYTES * 3);
+  const input = (data: string | Uint8Array) => typeof data !== "string";
+  const control = (data: string | Uint8Array) => typeof data === "string";
+
+  beforeEach(() => {
+    events.open();
+    grant("type");
+    sent = [];
+    states = [];
+  });
+
+  it("reports a big paste once, stays connected and types straight after", async () => {
+    let parts = 0;
+    refuses = (data) => input(data) && ++parts > 1;
+    session.type(paste);
+    refuses = () => false;
+    session.type(bytes("ls"));
+    await settle();
+    expect(parts).toBe(2);
+    expect(refusals).toEqual(["too-big"]);
+    expect(frames().at(-1)).toEqual({ epoch: 1, data: bytes("ls") });
+    expect(states).toEqual([]);
+    expect(closed).toBe(false);
+  });
+
+  it("does not call a single key too big", async () => {
+    refuses = input;
+    session.type(bytes("x"));
+    await settle();
+    expect(refusals).toEqual(["busy"]);
+  });
+
+  it.each([
+    ["lost", () => events.close()],
+    ["ended", () => receive({ t: "exit", code: 0 })],
+    ["left", () => session.leave()],
+  ])("says nothing about a paste once the session is %s", async (name, act) => {
+    refuses = input;
+    session.type(paste);
+    act();
+    await settle();
+    expect(refusals).toEqual([]);
+    expect(states.map((state) => state.name)).toEqual([name]);
+  });
+
+  it.each([
+    [
+      "ack",
+      async () => {
+        events.binary(bytes("a"));
+        await finishWrite();
+      },
+    ],
+    ["pong", () => receive({ t: "ping", id: 3 })],
+    ["resize", () => session.resize({ cols: 90, rows: 30 })],
+  ])("ends as lost on a refused %s", async (_name, act) => {
+    refuses = control;
+    await act();
+    await settle();
+    expect(states).toEqual([{ name: "lost", granted: true, reason: "closed" }]);
+    expect(closed).toBe(true);
+    expect(refusals).toEqual([]);
+  });
+
+  it("still shows how the shell ended when the last ack is refused", async () => {
+    refuses = control;
+    events.binary(bytes("last words"));
+    receive({ t: "exit", code: 3 });
+    await finishWrite();
+    await settle();
+    expect(states).toEqual([{ name: "ended", code: 3, signal: undefined }]);
   });
 });
 

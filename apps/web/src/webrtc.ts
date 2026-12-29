@@ -40,6 +40,6 @@ function open(tell: Tell): Transport {
   } catch {
     history.replaceState(null, "", "/");
     close("failed");
-    return { send: () => {}, close: () => {} };
+    return { send: () => false, close: () => {} };
   }
 }

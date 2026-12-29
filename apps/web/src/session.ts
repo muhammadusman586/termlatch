@@ -29,12 +29,15 @@ export type State =
 type Step =
   { seq: number; data: Uint8Array } | { seq?: number; size: Size; done?: () => void };
 
+export type Refusal = "too-big" | "busy";
+
 export type SessionOptions = {
   connect: Connect;
   invite?: string;
   screen: Screen;
   onState(state: State): void;
   onGap(): void;
+  onRefused(refusal: Refusal): void;
 };
 
 export class Session {
@@ -68,7 +71,9 @@ export class Session {
     if (!this.#canType()) return;
     for (let start = 0; start < data.byteLength; start += MAX_INPUT_BYTES) {
       const part = data.subarray(start, start + MAX_INPUT_BYTES);
-      this.#transport.send(encodeInput(this.#epoch, part));
+      if (this.#transport.send(encodeInput(this.#epoch, part))) continue;
+      const refusal = data.byteLength > MAX_INPUT_BYTES ? "too-big" : "busy";
+      return this.#ifStillLive(() => this.#options.onRefused(refusal));
     }
   }
 
@@ -90,7 +95,17 @@ export class Session {
   }
 
   #send(message: ClientMessage): void {
-    this.#transport.send(JSON.stringify(message));
+    if (this.#transport.send(JSON.stringify(message))) return;
+    this.#ifStillLive(() => {
+      this.#lose("closed");
+      this.#transport.close();
+    });
+  }
+
+  #ifStillLive(act: () => void): void {
+    setTimeout(() => {
+      if (this.live) act();
+    });
   }
 
   #change(state: State): void {

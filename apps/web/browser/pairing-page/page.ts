@@ -33,5 +33,6 @@ if (firstLink?.kind === "pairing") {
       view.use(state.mode);
     },
     onGap: () => {},
+    onRefused: () => {},
   });
 }
