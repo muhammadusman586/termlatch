@@ -7,7 +7,7 @@ const textarea = (page: Page) => page.locator(".xterm-helper-textarea");
 const row = (page: Page) => page.getByRole("group", { name: "Terminal keys" });
 const key = (page: Page, name: string) =>
   row(page).getByRole("button", { name, exact: true });
-const names = ["Escape", "tab", "ctrl", "Left", "Down", "Up", "Right"];
+const names = ["Escape", "Tab", "Control", "Left", "Down", "Up", "Right"];
 
 async function type(page: Page, agent: FakeAgent, origin: string): Promise<void> {
   await join(page, agent, origin);
@@ -67,13 +67,13 @@ test("sends every key and keeps the keyboard open", async ({ page, agent, origin
     const area = document.querySelector(".xterm-helper-textarea")!;
     area.addEventListener("blur", () => document.body.setAttribute("data-blurred", ""));
   });
-  for (const name of names) await key(page, name).tap();
-  await key(page, "ctrl").tap();
-  await key(page, "Up").click();
+  for (const name of names) if (name !== "Control") await key(page, name).tap();
+  await key(page, "Control").tap();
+  await key(page, "Control R").click();
   expect(agent.invalid).toEqual([]);
   await expect
     .poll(() => agent.input)
-    .toBe("\u001b\t\u001b[1;5D\u001b[B\u001b[A\u001b[C\u001b[1;5A");
+    .toBe("\u001b\t\u001b[D\u001b[B\u001b[A\u001b[C\u0012");
   expect(agent.inputFrames.every(({ epoch }) => epoch === 1)).toBe(true);
   await expect(textarea(page)).toBeFocused();
   await expect(page.locator("body")).not.toHaveAttribute("data-blurred");
@@ -85,8 +85,8 @@ test("arrows follow the application cursor mode", async ({ page, agent, origin }
   await type(page, agent, origin);
   await show(page, agent, "\u001b[?1h");
   await key(page, "Up").tap();
-  await key(page, "ctrl").tap();
-  await key(page, "Left").tap();
+  await key(page, "Control").tap();
+  await page.keyboard.press("ArrowLeft");
   await expect.poll(() => agent.input).toBe("\u001bOA\u001b[1;5D");
   await show(page, agent, "\u001b[?1l\u001b[2J");
   await key(page, "Up").tap();
@@ -95,7 +95,7 @@ test("arrows follow the application cursor mode", async ({ page, agent, origin }
 
 test("Ctrl works for one key and can be cancelled", async ({ page, agent, origin }) => {
   await type(page, agent, origin);
-  const control = key(page, "ctrl");
+  const control = key(page, "Control");
   await expect(control).toHaveAttribute("aria-pressed", "false");
   for (const letter of ["c", "d", "z", "l", "["]) {
     await control.tap();
@@ -112,19 +112,41 @@ test("Ctrl works for one key and can be cancelled", async ({ page, agent, origin
   await expect.poll(() => agent.input).toBe("\u0003\u0004\u001a\f\u001bcd");
 });
 
+test("Ctrl turns the arrows into C, Z, R and L once", async ({ page, agent, origin }) => {
+  await type(page, agent, origin);
+  const status = page.getByRole("status");
+  for (const letter of ["C", "Z", "R", "L"]) {
+    await key(page, "Control").tap();
+    await expect(status).toHaveText("Control is on for the next key.");
+    await expect(key(page, `Control ${letter}`).getByText(letter)).toBeVisible();
+    await hold(page, `Control ${letter}`);
+    await page.waitForTimeout(600);
+    await page.mouse.up();
+    await expect(status).toHaveText("Control is off.");
+  }
+  expect(agent.input).toBe("\u0003\u001a\u0012\f");
+  await expect(key(page, "Left")).toBeVisible();
+  for (const name of ["Escape", "Tab"]) {
+    await key(page, "Control").tap();
+    await key(page, name).tap();
+    await expect(key(page, "Control")).toHaveAttribute("aria-pressed", "false");
+  }
+  await expect.poll(() => agent.input).toBe("\u0003\u001a\u0012\f\u001b\t");
+});
+
 test("Ctrl does not touch answers from the terminal or a paste", async ({
   page,
   agent,
   origin,
 }) => {
   await type(page, agent, origin);
-  await key(page, "ctrl").tap();
+  await key(page, "Control").tap();
   agent.output("\u001b[H\u001b[6n");
   await expect.poll(() => agent.input).toBe("\u001b[1;1R");
-  await expect(key(page, "ctrl")).toHaveAttribute("aria-pressed", "true");
+  await expect(key(page, "Control")).toHaveAttribute("aria-pressed", "true");
   await paste(page, "c");
   await expect.poll(() => agent.input).toBe("\u001b[1;1Rc");
-  await expect(key(page, "ctrl")).toHaveAttribute("aria-pressed", "false");
+  await expect(key(page, "Control")).toHaveAttribute("aria-pressed", "false");
 });
 
 for (const composing of [false, true]) {
@@ -134,7 +156,7 @@ for (const composing of [false, true]) {
     origin,
   }) => {
     await type(page, agent, origin);
-    await key(page, "ctrl").tap();
+    await key(page, "Control").tap();
     await input(page, "c", composing);
     await expect.poll(() => agent.input).toBe("\u0003");
     await expect(textarea(page)).toHaveValue("");
@@ -149,7 +171,7 @@ test("sends a half-typed word once, before the key", async ({ page, agent, origi
   await input(page, "Doc", true);
   await page.waitForTimeout(100);
   expect(agent.input).toBe("");
-  await key(page, "tab").tap();
+  await key(page, "Tab").tap();
   await expect.poll(() => agent.input).toBe("Doc\t");
   await page.waitForTimeout(100);
   await input(page, "x", false);
@@ -173,11 +195,11 @@ test("a real composition in Chromium keeps its order", async ({
     });
   await compose("D");
   await compose("Doc");
-  await key(page, "tab").tap();
+  await key(page, "Tab").tap();
   await expect.poll(() => agent.input).toBe("Doc\t");
   await compose("l");
   await compose("ls");
-  await key(page, "ctrl").tap();
+  await key(page, "Control").tap();
   await expect.poll(() => agent.input).toBe("Doc\tls");
   await compose("c");
   await expect.poll(() => agent.input).toBe("Doc\tls\u0003");
@@ -196,14 +218,6 @@ test("holding an arrow repeats until it is let go", async ({ page, agent, origin
   await quiet(page, agent);
   expect(agent.input).toMatch(/^(\u001b\[A)+$/);
   await expect(textarea(page)).toBeFocused();
-
-  agent.inputFrames.length = 0;
-  await key(page, "ctrl").tap();
-  await hold(page, "Right");
-  await expect.poll(() => agent.inputFrames.length).toBeGreaterThan(3);
-  await page.mouse.up();
-  await quiet(page, agent);
-  expect(agent.input).toMatch(/^(\u001b\[1;5C)+$/);
 });
 
 test("quick presses in a row never count twice", async ({ page, agent, origin }) => {
@@ -220,18 +234,19 @@ test("quick presses in a row never count twice", async ({ page, agent, origin })
     await pause();
     fire("ArrowRight", "pointerup");
     fire("ArrowRight", "click");
+    await pause();
     fire("Control", "pointerdown");
     fire("Control", "pointerup");
     await pause();
     fire("Control", "click");
   });
-  await expect(key(page, "ctrl")).toHaveAttribute("aria-pressed", "true");
-  await expect.poll(() => agent.input).toBe("\u001b[1;5C");
+  await expect(key(page, "Control")).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => agent.input).toBe("\f");
 });
 
 test("holding Esc or Tab sends it once", async ({ page, agent, origin }) => {
   await type(page, agent, origin);
-  for (const name of ["Escape", "tab"]) {
+  for (const name of ["Escape", "Tab"]) {
     await hold(page, name);
     await page.waitForTimeout(700);
     await page.mouse.up();
@@ -298,13 +313,13 @@ test("sends nothing without permission", async ({ page, agent, origin }) => {
   await press();
   agent.grant("type", 2);
   await expect(row(page)).toBeVisible();
-  await key(page, "ctrl").tap();
+  await key(page, "Control").tap();
   await page.locator("#look").tap();
   await expect(scene(page)).toHaveAttribute("data-scene", "holding");
   await expect(row(page)).toBeHidden();
   await press();
   await page.locator("#type").tap();
-  await expect(key(page, "ctrl")).toHaveAttribute("aria-pressed", "false");
+  await expect(key(page, "Control")).toHaveAttribute("aria-pressed", "false");
   await page.locator("#ask").tap();
   for (const name of names) await expect(key(page, name)).toBeDisabled();
   await press();
@@ -321,8 +336,8 @@ test("sends nothing without permission", async ({ page, agent, origin }) => {
 test("works from a screen reader, which only clicks", async ({ page, agent, origin }) => {
   await type(page, agent, origin);
   await key(page, "Left").dispatchEvent("click");
-  await key(page, "ctrl").dispatchEvent("click");
-  await expect(key(page, "ctrl")).toHaveAttribute("aria-pressed", "true");
+  await key(page, "Control").dispatchEvent("click");
+  await expect(key(page, "Control")).toHaveAttribute("aria-pressed", "true");
   await page.waitForTimeout(700);
   expect(agent.input).toBe("\u001b[D");
 });
@@ -350,8 +365,6 @@ test.describe("with the phone keyboard open", () => {
       await type(page, agent, origin);
       await see(page, { height: 740 });
       const before = agent.of("resize").at(-1)!;
-      const port = (await page.locator("#port-type").boundingBox())!;
-
       await see(page, { height: 420, pageTop: 60 });
       await expect
         .poll(async () => {
@@ -366,14 +379,14 @@ test.describe("with the phone keyboard open", () => {
       for (const name of names) {
         const { x, width: wide, height } = (await key(page, name).boundingBox())!;
         expect(height).toBeGreaterThanOrEqual(44);
-        expect(wide).toBeGreaterThanOrEqual(40);
+        expect(wide).toBeGreaterThanOrEqual(44);
         expect(x + wide).toBeLessThanOrEqual(width);
       }
       await expect
         .poll(() => agent.of("resize").at(-1)!.rows)
-        .toBeLessThan(before.rows - 10);
+        .toBeLessThan(before.rows - 5);
       expect(agent.of("resize").at(-1)!.cols).toBe(before.cols);
-      expect((await page.locator("#port-type").boundingBox())!.y).toBe(port.y + 60);
+      expect((await page.locator(".lip").boundingBox())!.y).toBe(60);
       expect(
         await page.evaluate(() => [
           document.documentElement.scrollWidth,
@@ -411,17 +424,95 @@ test.describe("with the phone keyboard open", () => {
     expect(agent.of("resize")).toHaveLength(length + 1);
   });
 
+  test("the keyboard key opens and closes it", async ({ page, agent, origin }) => {
+    await page.setViewportSize({ width: 390, height: 740 });
+    await type(page, agent, origin);
+    await page.evaluate(() => {
+      const area = document.querySelector(".xterm-helper-textarea")!;
+      const log = (event: Event) => (document.body.dataset.log += ` ${event.type}`);
+      document.body.dataset.log = "";
+      for (const name of ["focus", "blur"]) area.addEventListener(name, log);
+    });
+    await key(page, "Control").tap();
+    await key(page, "Show keyboard").tap();
+    await expect(page.locator("body")).toHaveAttribute("data-log", " blur focus");
+    await expect(textarea(page)).toBeFocused();
+    await see(page, { height: 420 });
+    await key(page, "Hide keyboard").tap();
+    await expect(textarea(page)).not.toBeFocused();
+    await see(page, { height: 740 });
+    await expect(key(page, "Control")).toHaveAttribute("aria-pressed", "true");
+    await key(page, "Control C").tap();
+    await expect.poll(() => agent.input).toBe("\u0003");
+    await expect(textarea(page)).not.toBeFocused();
+    await page.setViewportSize({ width: 351, height: 740 });
+    await expect(key(page, "Show keyboard")).toBeHidden();
+  });
+
+  test("a real keyboard hides the row until the phone keyboard opens", async ({
+    page,
+    agent,
+    origin,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 740 });
+    await type(page, agent, origin);
+    await key(page, "Control").tap();
+    await page.keyboard.press("Tab");
+    await expect(row(page)).toBeHidden();
+    await page.keyboard.type("c");
+    await expect.poll(() => agent.input).toBe("\tc");
+    await see(page, { height: 420 });
+    await expect(row(page)).toBeVisible();
+    await expect(key(page, "Control")).toHaveAttribute("aria-pressed", "false");
+    await page.keyboard.press("Tab");
+    await expect(row(page)).toBeVisible();
+  });
+
   test("still shows the terminal sideways", async ({ page, agent, origin }) => {
     await page.setViewportSize({ width: 844, height: 390 });
     await type(page, agent, origin);
     await see(page, { height: 180 });
     await expect.poll(() => agent.of("resize").at(-1)!.rows).toBeLessThan(8);
     expect(agent.of("resize").at(-1)!.rows).toBeGreaterThan(2);
-    for (const part of ["#keys", "#look", "#type", "#ask"]) {
+    const boxes = [];
+    for (const part of ["#look", "#type", "#keys", "#ask"]) {
       const box = (await page.locator(part).boundingBox())!;
       expect(box.y + box.height).toBeLessThanOrEqual(181);
+      expect(box.x).toBeGreaterThanOrEqual(boxes.at(-1) ?? 0);
+      boxes.push(box.x + box.width);
     }
+    expect(boxes.at(-1)).toBeLessThanOrEqual(844);
   });
+});
+
+test("a finger scrolls back through earlier output", async ({ page, agent, origin }) => {
+  await type(page, agent, origin);
+  agent.output(Array.from({ length: 200 }, (_, i) => `line ${i}`).join("\r\n"));
+  await expect(rows(page)).toContainText("line 199");
+  const slide = (by: number) =>
+    page.locator(".xterm-screen").evaluate((screen, far) => {
+      const { x, y } = screen.getBoundingClientRect();
+      const move = (type: string, at: number) =>
+        screen.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            isPrimary: true,
+            pointerType: "touch",
+            clientX: x + 50,
+            clientY: y + 200 + at,
+          }),
+        );
+      const parent = document.querySelector("#terminal")!;
+      parent.setPointerCapture = () => {};
+      move("pointerdown", 0);
+      for (let step = 1; step <= 10; step += 1) move("pointermove", (far * step) / 10);
+      move("pointerup", far);
+    }, by);
+  await slide(400);
+  await expect(rows(page)).not.toContainText("line 199");
+  await slide(-600);
+  await expect(rows(page)).toContainText("line 199");
+  expect(agent.input).toBe("");
 });
 
 test("does not make iPhones zoom in on the terminal", async ({ page, agent, origin }) => {
@@ -438,7 +529,7 @@ real("works with a real shell", async ({ page, local }) => {
   await page.keyboard.type("held");
   await page.keyboard.press("Enter");
   await expect(rows(page)).toContainText(/held.*held/);
-  await key(page, "ctrl").tap();
+  await key(page, "Control").tap();
   await page.keyboard.press("c");
   await expect(rows(page)).toContainText(/\^C.*ready>/);
   await page.keyboard.type("echo $((6*7))");
