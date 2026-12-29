@@ -16,11 +16,22 @@ const types: Record<string, string> = {
   ".html": "text/html",
   ".js": "text/javascript",
   ".svg": "image/svg+xml",
+  ".woff2": "font/woff2",
 };
 
 export const invite = "Ab-_".repeat(10) + "xyz";
-export const strictPolicy =
-  "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const policy = (host: string) =>
+  [
+    "default-src 'none'",
+    "base-uri 'none'",
+    "frame-ancestors 'none'",
+    "form-action 'none'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self'",
+    "img-src 'self'",
+    `connect-src ws://${host}/terminal`,
+  ].join("; ");
 
 export class FakeAgent {
   readonly requests: string[] = [];
@@ -33,14 +44,14 @@ export class FakeAgent {
     const body = await readFile(join(dist, path)).catch(() => undefined);
     response.writeHead(body ? 200 : 404, {
       "content-type": types[extname(path)] ?? "text/plain",
-      "content-security-policy": this.policy,
+      "content-security-policy": policy(request.headers.host!),
     });
     response.end(body);
   });
   readonly #sockets = new WebSocketServer({ server: this.#server, path: "/terminal" });
   socket: WebSocket | undefined;
 
-  constructor(readonly policy = strictPolicy) {
+  constructor() {
     this.#sockets.on("connection", (socket) => {
       this.socket = socket;
       socket.on("message", (data: Buffer, isBinary) => {
