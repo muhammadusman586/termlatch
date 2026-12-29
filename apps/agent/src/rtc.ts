@@ -1,5 +1,6 @@
-import { startMac, type Prompt } from "@termlatch/pairing/mac";
+import { readPrompt, startMac, type Prompt } from "@termlatch/pairing/mac";
 import { agentMessageSchema } from "@termlatch/protocol";
+import { invitationText } from "./qr.ts";
 import { startSession } from "./session.ts";
 import { startShell } from "./shell.ts";
 
@@ -44,13 +45,26 @@ if (import.meta.main) {
   const origin = process.argv[2];
   if (!origin || !process.stdin.isTTY || !process.stdout.isTTY)
     throw Error("Run in a terminal with an allowed signalling origin");
-  const agent = startRtcTerminal(origin, (link) => {
-    process.stdout.write(
-      `Press Ctrl+C here to revoke. Open within five minutes.\n${link}\n`,
-    );
-  });
+  let pendingLine = false;
+  function finishLine() {
+    if (pendingLine) process.stdout.write("\n");
+    pendingLine = false;
+  }
+  const agent = startRtcTerminal(
+    origin,
+    (link) => {
+      const text = invitationText(link, process.stdout);
+      pendingLine = !text.endsWith("\n");
+      process.stdout.write(text);
+    },
+    (step, signal) => {
+      finishLine();
+      return readPrompt(step, signal);
+    },
+  );
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
   for (const signal of signals) process.on(signal, agent.revoke);
   await agent.done;
+  finishLine();
   for (const signal of signals) process.off(signal, agent.revoke);
 }
