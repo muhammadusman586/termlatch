@@ -319,12 +319,13 @@ function drawPlug() {
     [1, "#443e4d"],
   ].forEach(([stop, colour]) => metal.addColorStop(stop, colour));
   const shell = pen.createLinearGradient(-15, 0, 15, 0);
+  const night = root.dataset.theme === "dark";
   [
-    [0, "#0c0518"],
-    [0.28, "#6d558f"],
-    [0.42, "#372455"],
-    [0.75, "#1c0f33"],
-    [1, "#0a0414"],
+    [0, night ? "#3b2a5c" : "#0c0518"],
+    [0.28, night ? "#b9a3e6" : "#6d558f"],
+    [0.42, night ? "#7f66b4" : "#372455"],
+    [0.75, night ? "#4b3678" : "#1c0f33"],
+    [1, night ? "#281a45" : "#0a0414"],
   ].forEach(([stop, colour]) => shell.addColorStop(stop, colour));
   const block = (x, y, w, h, r, fill) => {
     pen.beginPath();

@@ -104,6 +104,12 @@ code,
   outline: 3px solid var(--ink);
   outline-offset: 3px;
 }
+:is(.deck, .mac, .keys) :focus-visible {
+  outline-color: #f3edff;
+}
+.jack:focus-visible {
+  outline-offset: -3px;
+}
 
 .port {
   position: absolute;
@@ -461,6 +467,7 @@ kbd {
   padding: 0 12px;
 }
 .end .big {
+  position: relative;
   min-height: 36px;
   border-radius: 10px;
 }
@@ -472,6 +479,9 @@ kbd {
   padding: 24px 28px;
   background: var(--cap);
   color: var(--cap-ink);
+}
+.gone b {
+  white-space: nowrap;
 }
 .gone h2 {
   font-size: 27px;
@@ -495,6 +505,12 @@ kbd {
 [data-refused] .note:not(.gap),
 [data-gap] .note.gap {
   display: block;
+}
+.note:not(.gap) {
+  position: absolute;
+  z-index: 2;
+  inset: 0 0 auto;
+  border-radius: 24px 24px 0 0;
 }
 
 .busy,
@@ -614,7 +630,7 @@ kbd {
   .lip {
     grid-row: 1;
     height: 44px;
-    grid-template-columns: 1fr 58px 58px auto;
+    grid-template-columns: minmax(0, 1fr) 58px 58px auto;
     border-radius: 18px 18px 0 0;
     padding: 0 4px 0 16px;
     box-shadow:
@@ -649,12 +665,26 @@ kbd {
   [data-asking] .jack {
     visibility: hidden;
   }
+  [data-asking] .jack .port {
+    visibility: visible;
+  }
+  [data-asking] .end > [data-unasked][hidden] {
+    display: block !important;
+    visibility: hidden;
+  }
   [data-asking] .mood {
     white-space: nowrap;
   }
-  [data-asking] .end {
+  .end > [data-asked] {
     position: absolute;
     right: 8px;
+    top: 0;
+    height: 44px;
+  }
+  .end .big::after {
+    content: "";
+    position: absolute;
+    inset: -4px 0;
   }
   .term {
     margin: 0;
@@ -665,6 +695,10 @@ kbd {
   .note {
     padding: 10px 16px;
     font-size: 15px;
+  }
+  .note:not(.gap) {
+    top: 44px;
+    border-radius: 0;
   }
   .gone {
     flex-direction: column;
