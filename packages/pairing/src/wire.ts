@@ -78,9 +78,11 @@ export async function open(key: Uint8Array, r: string, body: string) {
       keyManagementAlgorithms: ["dir"],
       contentEncryptionAlgorithms: ["A256GCM"],
     });
-    const message = pairingSchema.safeParse(
-      JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(plaintext)),
-    ).data;
+    const raw = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+      plaintext,
+    );
+    const message = pairingSchema.safeParse(JSON.parse(raw)).data;
+    if (message?.kind.startsWith("return-") && raw !== JSON.stringify(message)) return;
     if (message?.r === r) return message;
   } catch {
     return;

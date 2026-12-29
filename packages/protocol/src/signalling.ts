@@ -6,6 +6,9 @@ const v = z.literal(PROTOCOL_VERSION);
 const body = z.string().regex(/^[\w-]+\.\.[\w-]+\.[\w-]+\.[\w-]+$/);
 
 const signal = z.discriminatedUnion("t", [
+  z.strictObject({ t: z.literal("return-register"), v, room, body }),
+  z.strictObject({ t: z.literal("return-join"), v, room }),
+  z.strictObject({ t: z.literal("early") }),
   z.strictObject({ t: z.literal("register"), v, room, body }),
   z.strictObject({ t: z.literal("join"), v, room }),
   z.strictObject({ t: z.literal("registered") }),

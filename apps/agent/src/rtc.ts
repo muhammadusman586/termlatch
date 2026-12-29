@@ -1,4 +1,10 @@
-import { readPrompt, startMac, type Prompt } from "@termlatch/pairing/mac";
+import {
+  readPrompt,
+  readReturnPrompt,
+  startMac,
+  type Prompt,
+} from "@termlatch/pairing/mac";
+import { attended } from "./attended.ts";
 import { connected, endings } from "./messages.ts";
 import { agentMessageSchema, type Mode } from "@termlatch/protocol";
 import { invitationText } from "./qr.ts";
@@ -11,10 +17,27 @@ export function startRtcTerminal(
   prompt?: Prompt,
   open = startShell,
   onConnected?: (mode: Mode) => void,
+  phoneReturn?: { notice(text: string): void; prompt?: Prompt },
 ) {
   let ended = false;
+  let phone: ReturnType<typeof attended> | undefined;
+  let revoked = false;
   let session: ReturnType<typeof startSession> | undefined;
   const mac = startMac(origin, showLink, prompt, (mode, channel) => {
+    if (phoneReturn && channel.recovery) {
+      phone = attended(
+        origin,
+        mode,
+        channel,
+        open,
+        phoneReturn.prompt ?? prompt ?? readReturnPrompt,
+        phoneReturn.notice,
+      );
+      if (!channel.signal.aborted) onConnected?.(mode);
+      return phone.receive;
+    }
+    if (phoneReturn)
+      phoneReturn.notice("Phone return unavailable · disconnect stops the shell");
     const active = startSession(
       {
         send(frame) {
@@ -39,16 +62,27 @@ export function startRtcTerminal(
     return active.receive;
   });
   return {
-    revoke: mac.stop,
+    revoke() {
+      revoked = true;
+      mac.stop();
+      phone?.stop();
+    },
     get ending() {
+      if (phone)
+        return phone.ended
+          ? ("ended" as const)
+          : revoked
+            ? ("revoked" as const)
+            : ("disconnected" as const);
       return ended
         ? ("ended" as const)
         : mac.ending === "disconnected" && !session
           ? ("failed" as const)
           : mac.ending;
     },
-    viewOnly: () => session?.grant("view"),
+    viewOnly: () => (phone ? phone.viewOnly() : session?.grant("view")),
     done: mac.done.then(async (mode) => {
+      await phone?.done;
       await session?.stop();
       return mode;
     }),
@@ -77,6 +111,9 @@ if (import.meta.main) {
     },
     startShell,
     (mode) => process.stdout.write(connected[mode].join("\n") + "\n"),
+    process.argv[3] === "--phone-return"
+      ? { prompt: readReturnPrompt, notice: (text) => process.stdout.write(text + "\n") }
+      : undefined,
   );
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
   for (const signal of signals) process.on(signal, agent.revoke);

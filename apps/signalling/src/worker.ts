@@ -54,17 +54,24 @@ export class Trial extends DurableObject<Env> {
       if (room) return room.receive(peer, data);
       clearTimeout(timer);
       const first = parseSignal(data);
-      if (first?.t !== "register" && first?.t !== "join") return stop();
+      if (
+        first?.t !== "register" &&
+        first?.t !== "join" &&
+        first?.t !== "return-register" &&
+        first?.t !== "return-join"
+      )
+        return stop();
       const id = first.room;
-      if (first.t === "join") {
+      if (first.t === "join" || first.t === "return-join") {
         room = this.rooms.get(id);
+        if (!room && first.t === "return-join") peer.send({ t: "early" });
         if (!room?.join(peer)) stop();
         return;
       }
       if (this.rooms.size >= 8 || !this.admission.register(ip, id)) return stop();
       room = new RoomState(() => this.rooms.delete(id));
       this.rooms.set(id, room);
-      room.register(peer, this.ttl);
+      room.register(peer, this.ttl, first.t === "return-register");
       room.receive(peer, JSON.stringify({ t: "challenge", body: first.body }));
     });
     return new Response(null, { status: 101, webSocket: pair[0] });

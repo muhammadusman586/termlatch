@@ -14,7 +14,11 @@ import { iceSdp } from "./ice.ts";
 import { macNetwork, STUN_SERVER } from "./network.ts";
 import { approve, readPrompt, type Prompt, type Refusal } from "./approval.ts";
 
+export { returnPeer } from "./return-mac.ts";
+export { signingKey, verifier, rotate, digest } from "./transcript.ts";
+export { nonce } from "./wire.ts";
 export { readPrompt, type Prompt };
+export { readReturnPrompt } from "./approval.ts";
 export type MacEnd = Refusal | "expired" | "revoked" | "disconnected" | "failed";
 
 type Frame = string | Uint8Array;
@@ -24,6 +28,7 @@ type Attach = (
     send(frame: Frame): void;
     close(): void;
     signal: AbortSignal;
+    recovery: boolean;
   },
 ) => (frame: Frame) => void;
 
@@ -159,7 +164,12 @@ export function startMac(
       clearTimeout(timer);
       clearTimeout(approvalTimer);
       ws.close();
-      forward = attach(approvedMode, { send: transmit, close: stop, signal });
+      forward = attach(approvedMode, {
+        send: transmit,
+        close: stop,
+        signal,
+        recovery: msg.recovery === true,
+      });
       return;
     }
     if (phase !== "ready" || msg?.t !== "ready" || msg.a !== a || msg.b !== b || !pc)

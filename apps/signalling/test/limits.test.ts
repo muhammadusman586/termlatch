@@ -62,3 +62,22 @@ it("releases an idle candidate without extending the five-minute lifetime", () =
     vi.useRealTimers();
   }
 });
+
+it("ends a return room at 60 seconds without changing invitation expiry", () => {
+  vi.useFakeTimers();
+  try {
+    const returning = peer(),
+      inviting = peer();
+    new RoomState().register(returning, 300000, true);
+    new RoomState().register(inviting);
+    vi.advanceTimersByTime(59999);
+    expect(returning.close).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(returning.close).toHaveBeenCalledOnce();
+    expect(inviting.close).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(240000);
+    expect(inviting.close).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});
