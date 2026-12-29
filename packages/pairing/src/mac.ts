@@ -14,7 +14,7 @@ import { iceSdp } from "./ice.ts";
 import { macNetwork, STUN_SERVER } from "./network.ts";
 import { approve, readPrompt, type Prompt, type Refusal } from "./approval.ts";
 
-export type { Prompt };
+export { readPrompt, type Prompt };
 export type MacEnd = Refusal | "expired" | "revoked" | "disconnected" | "failed";
 
 type Frame = string | Uint8Array;
@@ -65,7 +65,14 @@ export function startMac(
   let approvalTimer: ReturnType<typeof setTimeout> | undefined;
   let ending: MacEnd | undefined;
   const timer = setTimeout(
-    () => finish(phase === "approving" ? "timeout" : "expired"),
+    () =>
+      finish(
+        phase === "approving"
+          ? "timeout"
+          : phase === "registering"
+            ? "failed"
+            : "expired",
+      ),
     300000,
   );
 

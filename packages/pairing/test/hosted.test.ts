@@ -41,7 +41,7 @@ async function transport() {
     "m=application 9 UDP/DTLS/SCTP webrtc-datachannel",
     "a=fingerprint:sha-256 " + fingerprint,
     "a=candidate:1 1 UDP 2122260223 192.168.0.1 50000 typ host",
-    "a=candidate:2 1 UDP 1677729535 203.0.113.1 50100 typ srflx raddr 192.168.0.1 rport 50000",
+    "a=candidate:2 1 UDP 1677729535 1.1.1.1 50100 typ srflx raddr 192.168.0.1 rport 50000",
     "",
   ].join("\r\n");
   const phone = {
