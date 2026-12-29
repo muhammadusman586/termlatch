@@ -49,6 +49,7 @@ export function attended(
   let peer: ReturnType<typeof returnPeer> | undefined;
   let timer: NodeJS.Timeout | undefined, heartbeat: NodeJS.Timeout | undefined;
   let pulse: string | undefined;
+  let heartbeatExpires = 0;
   let ended = false;
   const done = Promise.withResolvers<void>();
 
@@ -65,7 +66,13 @@ export function attended(
     initial.close();
     done.resolve(session?.stop());
   }
+  function stale() {
+    if (phase !== "active" || Date.now() < heartbeatExpires) return false;
+    lost();
+    return true;
+  }
   function send(data: Frame) {
+    if (stale()) return;
     if (phase === "ended" || phase === "waiting" || phase === "rotating") return;
     if (deadline && Date.now() >= deadline) return stop();
     if (peer) peer.send(data);
@@ -73,9 +80,10 @@ export function attended(
   }
   function heartbeatStart() {
     pulse = undefined;
+    heartbeatExpires = Date.now() + 10000;
     heartbeat = setInterval(() => {
-      if (phase !== "active") return;
-      if (pulse) return lost();
+      if (phase !== "active" || stale() || pulse) return;
+      heartbeatExpires = Math.min(heartbeatExpires, Date.now() + 5000);
       pulse = nonce();
       send(returnFrame({ v: 1, t: "pulse", nonce: pulse }));
     }, 5000);
@@ -84,8 +92,10 @@ export function attended(
     if (phase !== "active" || !current || !mac || !phone || !session?.detach())
       return stop();
     phase = "waiting";
-    deadline = Date.now() + 60000;
-    timer = setTimeout(stop, 60000);
+    deadline = Math.min(heartbeatExpires, Date.now()) + 60000;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return stop();
+    timer = setTimeout(stop, remaining);
     clearInterval(heartbeat);
     peer?.close();
     peer = undefined;
@@ -159,7 +169,7 @@ export function attended(
     heartbeatStart();
   }
   function receive(data: Frame) {
-    if (phase === "ended") return;
+    if (phase === "ended" || stale()) return;
     if (deadline && (Date.now() >= deadline || !peer?.connected())) return stop();
     const msg = readReturn(data);
     if (phase === "grant") {
@@ -206,6 +216,7 @@ export function attended(
     if (msg?.t === "decline") return ordinary();
     if (phase === "active" && msg?.t === "alive" && pulse === msg.nonce) {
       pulse = undefined;
+      heartbeatExpires = Date.now() + 10000;
       return;
     }
     if (

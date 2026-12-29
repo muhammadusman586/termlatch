@@ -166,3 +166,32 @@ it("refuses input as the first reply to the grant", async () => {
   expect(s.shell.write).not.toHaveBeenCalled();
   expect(s.activate).not.toHaveBeenCalled();
 });
+
+it.each(["input", "reply", "output", "timer", "loss"])(
+  "checks absolute heartbeat expiry before %s when the Mac wakes",
+  async (first) => {
+    const s = await setup();
+    s.hooks.approved(null);
+    s.hooks.receive(await s.saved(2));
+    s.hooks.receive(s.ack);
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    s.hooks.receive(s.receipt);
+    vi.advanceTimersByTime(5000);
+    const pulse = readReturn(s.frames.at(-1));
+    if (pulse?.t !== "pulse") throw Error("Missing pulse");
+    s.frames.length = 0;
+    vi.setSystemTime(Date.now() + 90000);
+    const reply = returnFrame({ v: 1, t: "alive", nonce: pulse.nonce });
+    const input = encodeInput(3, Buffer.of(1));
+    if (first === "reply") s.hooks.receive(reply);
+    if (first === "output") s.output(Buffer.of(2));
+    if (first === "timer") vi.advanceTimersByTime(5000);
+    if (first === "loss") s.hooks.lost();
+    s.hooks.receive(input);
+    s.hooks.receive(reply);
+    s.output(Buffer.of(3));
+    expect(s.shell.write).not.toHaveBeenCalled();
+    expect(s.frames.length).toBe(0);
+    expect(s.shell.stop).toHaveBeenCalledOnce();
+  },
+);
