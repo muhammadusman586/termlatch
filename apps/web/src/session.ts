@@ -26,11 +26,12 @@ export type State =
   | { name: "ended"; code: number | null; signal?: number | undefined }
   | { name: "lost"; granted: boolean; reason: "closed" | "invalid" };
 
-type Step = { seq?: number } & ({ data: Uint8Array } | { size: Size });
+type Step =
+  { seq: number; data: Uint8Array } | { seq?: number; size: Size; done?: () => void };
 
 export type SessionOptions = {
   connect: Connect;
-  invite: string;
+  invite?: string;
   screen: Screen;
   onState(state: State): void;
   onGap(): void;
@@ -42,6 +43,7 @@ export class Session {
   readonly #steps: Step[] = [];
   #state: State = { name: "connecting" };
   #epoch = 0;
+  #typing = false;
   #received = 0;
   #shown = 0;
   #acked = 0;
@@ -84,7 +86,7 @@ export class Session {
   }
 
   #canType(): boolean {
-    return this.#state.name === "connected" && this.#state.mode === "type";
+    return this.#typing && this.#state.name === "connected";
   }
 
   #send(message: ClientMessage): void {
@@ -107,6 +109,7 @@ export class Session {
 
   #open(): void {
     const { invite } = this.#options;
+    if (invite === undefined) return this.#reject();
     this.#send({ t: "hello", v: PROTOCOL_VERSION, method: "loopback", invite });
     this.#change({ name: "waiting" });
   }
@@ -125,12 +128,22 @@ export class Session {
   }
 
   #grant({ epoch, mode, seq, cols, rows }: AgentMessage & { t: "grant" }): void {
-    if (epoch <= this.#epoch) return this.#reject();
+    const later = this.#epoch > 0;
+    if (epoch <= this.#epoch || (later && seq !== this.#received)) return this.#reject();
     this.#epoch = epoch;
+    this.#typing = false;
     this.#received = seq;
+    this.#acked = 0;
     this.#requested = { cols, rows };
-    this.#add({ size: { cols, rows } });
-    this.#change({ name: "connected", mode });
+    const show = () => this.#change({ name: "connected", mode });
+    const allow = () => {
+      if (!this.live || this.#epoch !== epoch) return;
+      this.#typing = true;
+      show();
+    };
+    const size = { cols, rows };
+    this.#add(mode === "type" ? { size, done: allow } : { size });
+    if (mode === "view") show();
   }
 
   #control(message: AgentMessage): void {
@@ -173,6 +186,7 @@ export class Session {
       const { seq } = step;
       if ("size" in step) {
         this.#options.screen.resize(step.size);
+        step.done?.();
         this.#finish(seq);
       } else {
         this.#writing += 1;

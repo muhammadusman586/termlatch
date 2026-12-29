@@ -1,9 +1,10 @@
-import { firstInvite, takeInvite } from "./invite.js";
+import { firstInvite } from "./invite.js";
 import "./no-eval.js";
 import "@xterm/xterm/css/xterm.css";
 import "./style.css";
 import { createCord, type PortName } from "./cord.js";
 import { describe, type Scene } from "./describe.js";
+import { takeInvite } from "./fragment.js";
 import { Session, type State } from "./session.js";
 import { createTerminal, loadFonts, type TerminalView, type Use } from "./terminal.js";
 import { webSocket } from "./websocket.js";
@@ -176,7 +177,7 @@ function start(invite: string): void {
     screen: view,
     onState: (next) => {
       state = next;
-      holding = false;
+      if (next.name !== "connected" || next.mode === "view") holding = false;
       show();
       if (next.name !== "connected") return;
       void fonts.then(() => {
