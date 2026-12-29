@@ -1,0 +1,247 @@
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
+import { encodeInput } from "@termlatch/protocol";
+import WebSocket from "ws";
+import { startRtcTerminal } from "../../../apps/agent/src/rtc.ts";
+import { local } from "../../../apps/signalling/local.ts";
+import { connectTerminal, pairPhone } from "../src/browser.ts";
+import { STUN_SERVER } from "../src/network.ts";
+
+const origin = "https://phone.example.test";
+const signal = "wss://phone.example.test/signal";
+const sockets = vi.hoisted(() => ({ origin: "", requested: vi.fn() }));
+vi.mock("ws", async (load) => {
+  const { default: Socket } = await load<typeof import("ws")>();
+  return {
+    default: class extends Socket {
+      constructor(url: string, options: unknown) {
+        sockets.requested(url, options);
+        super(sockets.origin + "/signal", { origin: sockets.origin });
+      }
+    },
+  };
+});
+
+const peer = vi.hoisted(() => vi.fn());
+vi.mock("node-datachannel", () => ({ default: { PeerConnection: peer } }));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.clearAllMocks();
+  vi.useRealTimers();
+});
+
+async function transport() {
+  const cert = new Uint8Array([1, 2, 3]);
+  const fingerprint = Buffer.from(await crypto.subtle.digest("SHA-256", cert))
+    .toString("hex")
+    .match(/../g)!
+    .join(":");
+  const sdp = [
+    "m=application 9 UDP/DTLS/SCTP webrtc-datachannel",
+    "a=fingerprint:sha-256 " + fingerprint,
+    "a=candidate:1 1 UDP 2122260223 192.168.0.1 50000 typ host",
+    "a=candidate:2 1 UDP 1677729535 1.1.1.1 50100 typ srflx raddr 192.168.0.1 rport 50000",
+    "",
+  ].join("\r\n");
+  const phone = {
+    readyState: "open",
+    bufferedAmount: 0,
+    send: (value: unknown) => queueMicrotask(() => receive(value)),
+    onmessage: vi.fn<(event: unknown) => void>(),
+    onopen: () => {},
+    onclose: () => {},
+    close: vi.fn(),
+  };
+  let receive: (value: unknown) => void;
+  let ready: (channel: unknown) => void;
+  let gathered: (state: string) => void;
+  const remote = vi.fn();
+  const actual = { algorithm: "sha-256", value: fingerprint };
+  peer.mockImplementation(function () {
+    return {
+      onStateChange: vi.fn(),
+      state: () => "connected",
+      close: vi.fn(),
+      onGatheringStateChange: (callback: typeof gathered) => {
+        gathered = callback;
+      },
+      onDataChannel: (callback: typeof ready) => {
+        ready = callback;
+      },
+      setRemoteDescription: (offer: string) => {
+        remote(offer);
+        queueMicrotask(() => gathered("complete"));
+      },
+      localDescription: () => ({ sdp }),
+      remoteFingerprint: () => actual,
+    };
+  });
+  const browser = vi.fn(
+    class {
+      sctp = {
+        transport: { state: "connected", getRemoteCertificates: () => [cert.buffer] },
+      };
+      iceGatheringState = "complete";
+      onicegatheringstatechange = () => {};
+      createDataChannel = () => phone;
+      createOffer = () => ({ sdp });
+      localDescription = { sdp };
+      setLocalDescription = () => this.onicegatheringstatechange();
+      setRemoteDescription = ({ sdp }: { sdp: string }) => {
+        remote(sdp);
+        ready({
+          getLabel: () => "pairing",
+          getProtocol: () => "",
+          isOpen: () => true,
+          onClosed: vi.fn(),
+          onError: vi.fn(),
+          bufferedAmount: () => 0,
+          onMessage: (callback: typeof receive) => {
+            receive = callback;
+          },
+          sendMessage: (data: string) => {
+            queueMicrotask(() => phone.onmessage({ data }));
+            return true;
+          },
+          close: () => phone.onclose(),
+        });
+        phone.onopen();
+      };
+      close = vi.fn();
+    },
+  );
+  vi.stubGlobal("RTCPeerConnection", browser);
+  vi.stubGlobal("WebSocket", WebSocket);
+  return { browser, remote, actual };
+}
+
+async function setup(pageOrigin = origin) {
+  const runtime = await local();
+  onTestFinished(() => runtime.stop());
+  sockets.origin = runtime.origin;
+  const network = await transport();
+  vi.stubEnv("TERMLATCH_HOSTED_ORIGIN", origin);
+  const link = Promise.withResolvers<string>();
+  const code = Promise.withResolvers<string>();
+  const mode = Promise.withResolvers<string>();
+  const asked = Promise.withResolvers<void>();
+  const stop = vi.fn(async () => {});
+  const write = vi.fn();
+  const shell = vi.fn(() => ({
+    stop,
+    write,
+    onExit: vi.fn(),
+    onOutput: vi.fn(),
+    resize: vi.fn(),
+    pause: vi.fn(),
+    resume: vi.fn(),
+  }));
+  const prompt = vi.fn(async (step: string) => {
+    if (step === "code") return code.promise;
+    asked.resolve();
+    return mode.promise;
+  });
+  const mac = startRtcTerminal(origin, link.resolve, prompt, shell);
+  onTestFinished(mac.revoke);
+  vi.stubGlobal("location", {
+    origin: pageOrigin,
+    href: (await link.promise).replace(origin, pageOrigin),
+  });
+  vi.stubGlobal("history", { replaceState: vi.fn() });
+  const granted = Promise.withResolvers<void>();
+  const display = vi.fn(code.resolve);
+  const phone = connectTerminal(display, {
+    text: () => granted.resolve(),
+    binary: vi.fn(),
+    close: vi.fn(),
+  });
+  onTestFinished(phone.close);
+  return {
+    mac,
+    phone,
+    shell,
+    write,
+    stop,
+    asked,
+    mode,
+    granted,
+    prompt,
+    display,
+    ...network,
+  };
+}
+
+it("refuses hosted mode without an exact pin before opening a socket", () => {
+  vi.stubEnv("TERMLATCH_HOSTED_ORIGIN", undefined);
+  expect(() => startRtcTerminal(origin, vi.fn())).toThrow("Pairing origin not allowed");
+  vi.stubEnv("TERMLATCH_HOSTED_ORIGIN", origin);
+  expect(() => startRtcTerminal(origin + ".other.test", vi.fn())).toThrow(
+    "Pairing origin not allowed",
+  );
+  expect(sockets.requested).not.toHaveBeenCalled();
+});
+
+it("pins WSS, verifies the code and mode before launch, and revokes immediately", async () => {
+  const run = await setup();
+  await run.asked.promise;
+  expect(run.shell).not.toHaveBeenCalled();
+  expect(run.prompt.mock.calls.map(([step]) => step)).toEqual(["code", "mode"]);
+  expect(sockets.requested.mock.calls).toEqual([
+    [signal, expect.objectContaining({ origin, rejectUnauthorized: true })],
+    [signal, undefined],
+  ]);
+  expect(peer.mock.calls[0]?.[1]).toEqual({
+    iceServers: [STUN_SERVER],
+    maxMessageSize: 16384,
+  });
+  expect(run.browser).toHaveBeenCalledWith({ iceServers: [{ urls: STUN_SERVER }] });
+  expect(run.remote).toHaveBeenCalledTimes(2);
+  for (const [sdp] of run.remote.mock.calls) expect(sdp).not.toContain("192.168.");
+  expect(await pairPhone(vi.fn())).toBe("busy");
+  run.mode.resolve("type");
+  await run.granted.promise;
+  expect(run.shell).toHaveBeenCalledOnce();
+  run.phone.send(encodeInput(2, Uint8Array.of(64)));
+  await Promise.resolve();
+  expect(run.write).not.toHaveBeenCalled();
+  run.phone.send(encodeInput(1, Uint8Array.of(65)));
+  await Promise.resolve();
+  expect(run.write).toHaveBeenCalledOnce();
+  run.phone.send(encodeInput(1, Uint8Array.of(66)));
+  run.mac.revoke();
+  expect(run.stop).toHaveBeenCalledOnce();
+  expect(await run.mac.done).toBe("type");
+  expect(run.write).toHaveBeenCalledOnce();
+  expect(await pairPhone(vi.fn())).toBe("failed");
+});
+
+it("expires at five minutes even during approval", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const now = Date.now();
+  const run = await setup();
+  vi.setSystemTime(now + 299000);
+  await run.asked.promise;
+  vi.setSystemTime(now + 300000);
+  run.mode.resolve("type");
+  expect(await run.mac.done).toBeUndefined();
+  expect(run.shell).not.toHaveBeenCalled();
+  expect(await pairPhone(vi.fn())).toBe("failed");
+});
+
+it("rejects another page origin before gathering ICE", async () => {
+  const run = await setup("https://other.example.test");
+  expect(await run.phone.done).toBe("failed");
+  expect(run.browser).not.toHaveBeenCalled();
+  expect(peer).not.toHaveBeenCalled();
+  expect(run.prompt).not.toHaveBeenCalled();
+});
+
+it("rejects the wrong peer fingerprint before the code or shell", async () => {
+  const run = await setup();
+  run.actual.value = "mismatch";
+  expect(await run.mac.done).toBeUndefined();
+  expect(run.display).not.toHaveBeenCalled();
+  expect(run.prompt).not.toHaveBeenCalled();
+  expect(run.shell).not.toHaveBeenCalled();
+});

@@ -7,7 +7,9 @@ import {
   type Mode,
 } from "@termlatch/protocol";
 import { frame, parseLink, hash, open, seal, nonce } from "./wire.ts";
-import { fingerprint, loopbackSdp } from "./dtls.ts";
+import { pageNetwork, STUN_SERVER } from "./network.ts";
+import { fingerprint } from "./dtls.ts";
+import { iceSdp } from "./ice.ts";
 
 async function verify(pc: RTCPeerConnection, expected: string) {
   const transport = pc.sctp?.transport;
@@ -29,11 +31,13 @@ export function pairPhone(
   signal?: AbortSignal,
   attach?: (channel: RTCDataChannel) => void,
 ): Promise<Outcome> {
-  const invite = parseLink(location.href, location.origin);
+  const { origin, href } = location;
+  const invite = parseLink(href, origin);
   history.replaceState(null, "", "/");
   if (!invite || signal?.aborted) return Promise.resolve("failed");
   const { r, key } = invite;
-  const ws = new WebSocket(location.origin.replace(/^http/, "ws") + "/signal");
+  const network = pageNetwork(origin);
+  const ws = new WebSocket(network.signal);
   const done = Promise.withResolvers<Outcome>();
   let approved: Mode | undefined;
   let pc: RTCPeerConnection | undefined;
@@ -94,7 +98,9 @@ export function pairPhone(
   }
 
   async function prepare() {
-    const peer = new RTCPeerConnection({ iceServers: [] });
+    const peer = new RTCPeerConnection({
+      iceServers: network.hosted ? [{ urls: STUN_SERVER }] : [],
+    });
     pc = peer;
     peer.onconnectionstatechange = () => {
       if (["disconnected", "failed", "closed"].includes(peer.connectionState))
@@ -119,7 +125,8 @@ export function pairPhone(
     });
     await peer.setLocalDescription(await peer.createOffer());
     await gathered;
-    const sdp = peer.localDescription?.sdp;
+    const raw = peer.localDescription?.sdp;
+    const sdp = raw && network.hosted ? iceSdp(raw, true, "local") : raw;
     if (!sdp || !fingerprint(sdp) || phase !== "gathering") return fail();
     offerHash = await hash(sdp);
     const body = await seal(key, { v, r, a, b, sdp, kind: "offer", role: "browser" });
@@ -134,7 +141,12 @@ export function pairPhone(
     if (phase === "challenge" && msg?.t === "challenge") {
       phase = "gathering";
       const challenge = await open(key, r, msg.body);
-      if (phase !== "gathering" || challenge?.kind !== "challenge") return fail();
+      if (
+        phase !== "gathering" ||
+        challenge?.kind !== "challenge" ||
+        challenge.origin !== (network.hosted ? origin : undefined)
+      )
+        return fail();
       a = challenge.a;
       b = nonce();
       return prepare();
@@ -151,7 +163,8 @@ export function pairPhone(
     )
       return fail();
     const expected = fingerprint(answer.sdp);
-    if (!expected || loopbackSdp(answer.sdp) !== answer.sdp) return fail();
+    const sdp = iceSdp(answer.sdp, network.hosted, "answer");
+    if (!expected || !sdp) return fail();
     const peer = pc;
     dc.onopen = () => {
       void verify(peer, expected)
@@ -162,7 +175,7 @@ export function pairPhone(
         })
         .catch(fail);
     };
-    await peer.setRemoteDescription({ type: "answer", sdp: answer.sdp });
+    await peer.setRemoteDescription({ type: "answer", sdp });
   }
 
   signal?.addEventListener("abort", fail, { once: true });
@@ -185,7 +198,6 @@ export function connectTerminal(
   showCode: (code: string) => void,
   events: TerminalEvents,
 ) {
-  if (location.hostname !== "127.0.0.1") throw new Error("Local origin required");
   const controller = new AbortController();
   let channel: RTCDataChannel | undefined;
   function close() {

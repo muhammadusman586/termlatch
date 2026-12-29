@@ -29,6 +29,41 @@ The checked-in trial is off. Hosting needs the owner's approval and the pairing 
   WebRTC. If direct connectivity fails, stop the trial on that network. M2 relay costs
   are outside this estimate.
 
+## Pairing settings for the future trial
+
+With `TERMLATCH_HOSTED_ORIGIN` unset, the Mac WebRTC command accepts only
+`http://127.0.0.1:<port>`, binds ICE to loopback and uses no STUN server.
+For a hosted trial, the owner must set that variable to one canonical HTTPS
+origin and pass the same origin as the command's argument. Use a lowercase DNS
+name, an optional non-default port and no trailing slash, credentials, path,
+query or fragment. Unset the variable to return to loopback. This setting
+does not enable hosting on the local Worker.
+
+The Mac opens `wss://<host>/signal` with the pinned Origin and normal TLS checks.
+The browser uses its own page origin and requires the same origin in the
+encrypted challenge before gathering ICE. Both devices contact the single
+`STUN_SERVER` in `packages/pairing/src/network.ts`. There is no TURN fallback.
+
+- The host sees each connecting IP address and the signalling service sees
+  room IDs, timing and encrypted messages. The STUN service sees each device's
+  source IP and UDP port. DNS resolvers can see the service names.
+- Before code approval, the peer with the link can see public interface and
+  NAT-mapped IP addresses and UDP ports in encrypted SDP and connectivity
+  checks. Keep the link private. The page itself can read the fragment.
+- Each description allows at most 32 candidates of up to 512 characters each.
+  Hosted pairing exchanges numeric UDP host and server-reflexive candidates.
+  It removes related addresses, omits private, link-local, loopback and mDNS
+  names from outgoing candidates, and rejects those destinations on receipt
+  without resolving names. With no usable candidate, pairing stops. The filter also excludes
+  the special-purpose blocks in the IANA [IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry.xhtml)
+  and [IPv6](https://www.iana.org/assignments/iana-ipv6-special-registry/iana-ipv6-special-registry.xhtml)
+  registries, including special anycast services.
+
+**Same Wi-Fi limit.** Hosted pairing does not share private LAN candidates.
+A phone on the same Wi-Fi may fail when the router cannot send traffic back
+through its own public address (NAT hairpinning). Networks blocking UDP may
+also fail. There is no automatic fallback to LAN addresses.
+
 ## Limits and prices
 
 Official rates checked 29 December 2026, in USD. Daily quotas are shared with other

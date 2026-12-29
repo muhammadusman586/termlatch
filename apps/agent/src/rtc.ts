@@ -44,7 +44,7 @@ export function startRtcTerminal(
 if (import.meta.main) {
   const origin = process.argv[2];
   if (!origin || !process.stdin.isTTY || !process.stdout.isTTY)
-    throw Error("Run in a terminal with a local signalling origin");
+    throw Error("Run in a terminal with an allowed signalling origin");
   let pendingLine = false;
   function finishLine() {
     if (pendingLine) process.stdout.write("\n");
