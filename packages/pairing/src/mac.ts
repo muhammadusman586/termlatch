@@ -9,7 +9,8 @@ import {
   type CheckMessage,
 } from "@termlatch/protocol";
 import { frame, makeLink, hash, open, seal, nonce } from "./wire.ts";
-import { fingerprint, matches, loopbackSdp } from "./dtls.ts";
+import { fingerprint, matches } from "./dtls.ts";
+import { iceSdp } from "./ice.ts";
 import { macNetwork, STUN_SERVER } from "./network.ts";
 import { approve, readPrompt, type Prompt } from "./approval.ts";
 
@@ -148,7 +149,7 @@ export function startMac(
     ws.send(frame({ t: "reject" }));
   }
 
-  function reserve(sdp: string, b: string, expected: string) {
+  function reserve(offer: string, sdp: string, b: string, expected: string) {
     const peer = new rtc.PeerConnection("pairing", {
       ...(network.hosted
         ? { iceServers: [STUN_SERVER] }
@@ -182,6 +183,10 @@ export function startMac(
       if (!live() || phase !== "reserved") return stop();
       const description = peer.localDescription();
       if (!description || !fingerprint(description.sdp)) return stop();
+      const local = network.hosted
+        ? iceSdp(description.sdp, true, "local")
+        : description.sdp;
+      if (!local) return stop();
       const body = await seal(key, {
         v,
         r,
@@ -189,8 +194,8 @@ export function startMac(
         kind: "answer",
         a,
         b,
-        offerHash: await hash(sdp),
-        sdp: description.sdp,
+        offerHash: await hash(offer),
+        sdp: local,
       });
       if (!live() || phase !== "reserved") return stop();
       phase = "ready";
@@ -201,7 +206,7 @@ export function startMac(
       if (pc === peer && state === "complete") void answer().catch(stop);
     });
     try {
-      peer.setRemoteDescription(loopbackSdp(sdp), "offer");
+      peer.setRemoteDescription(sdp, "offer");
       phase = "reserved";
     } catch {
       pc = undefined;
@@ -226,7 +231,9 @@ export function startMac(
     if (!expected || offer?.kind !== "offer" || offer.a !== a) {
       return rejectOffer();
     }
-    reserve(offer.sdp, offer.b, expected);
+    const sdp = iceSdp(offer.sdp, network.hosted, "offer");
+    if (!sdp) return rejectOffer();
+    reserve(offer.sdp, sdp, offer.b, expected);
   }
 
   function signallingEnded() {

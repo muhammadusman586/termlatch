@@ -8,7 +8,8 @@ import {
 } from "@termlatch/protocol";
 import { frame, parseLink, hash, open, seal, nonce } from "./wire.ts";
 import { pageNetwork, STUN_SERVER } from "./network.ts";
-import { fingerprint, loopbackSdp } from "./dtls.ts";
+import { fingerprint } from "./dtls.ts";
+import { iceSdp } from "./ice.ts";
 
 async function verify(pc: RTCPeerConnection, expected: string) {
   const transport = pc.sctp?.transport;
@@ -124,7 +125,8 @@ export function pairPhone(
     });
     await peer.setLocalDescription(await peer.createOffer());
     await gathered;
-    const sdp = peer.localDescription?.sdp;
+    const raw = peer.localDescription?.sdp;
+    const sdp = raw && network.hosted ? iceSdp(raw, true, "local") : raw;
     if (!sdp || !fingerprint(sdp) || phase !== "gathering") return fail();
     offerHash = await hash(sdp);
     const body = await seal(key, { v, r, a, b, sdp, kind: "offer", role: "browser" });
@@ -161,7 +163,8 @@ export function pairPhone(
     )
       return fail();
     const expected = fingerprint(answer.sdp);
-    if (!expected || loopbackSdp(answer.sdp) !== answer.sdp) return fail();
+    const sdp = iceSdp(answer.sdp, network.hosted, "answer");
+    if (!expected || !sdp) return fail();
     const peer = pc;
     dc.onopen = () => {
       void verify(peer, expected)
@@ -172,7 +175,7 @@ export function pairPhone(
         })
         .catch(fail);
     };
-    await peer.setRemoteDescription({ type: "answer", sdp: answer.sdp });
+    await peer.setRemoteDescription({ type: "answer", sdp });
   }
 
   signal?.addEventListener("abort", fail, { once: true });
