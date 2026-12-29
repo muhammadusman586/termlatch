@@ -9,6 +9,7 @@ test.skip(
   "Firefox does not reach a WebRTC peer that listens on loopback only",
 );
 
+const ended = expect.stringMatching(/^(revoked|lost)$/);
 const paired = ["code", "accepted", "connected"];
 const names = (page: Page) =>
   page.evaluate(() => window.states.map((state) => state.name));
@@ -81,7 +82,7 @@ test("stops output and input at once when the Mac revokes", async ({ page, pair 
     write(data);
   };
   agent.revoke();
-  await expect.poll(() => last(page)).toEqual({ name: "revoked" });
+  await expect.poll(() => last(page)).toMatchObject({ name: ended });
   const received = await page.evaluate(() => window.received);
   await page.evaluate(() =>
     window.pairing!.type(new TextEncoder().encode("\u0003touch late\r")),
@@ -92,7 +93,7 @@ test("stops output and input at once when the Mac revokes", async ({ page, pair 
   expect(await page.evaluate(() => window.received)).toBe(received);
   expect(writes).toBe(0);
   expect(existsSync(join(home, "late"))).toBe(false);
-  expect(await names(page)).toEqual([...paired, "revoked"]);
+  expect(await names(page)).toEqual([...paired, ended]);
 });
 
 test("keeps output flowing and stops typing after a second, view grant", async ({

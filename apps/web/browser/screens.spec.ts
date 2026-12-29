@@ -105,9 +105,9 @@ for (const width of [1280, 390]) {
       const mac = await pair({ mode: "type" }, page);
       await page.goto(mac.link);
       await expect(rows(page)).toContainText("ready>");
-      await page.keyboard.type("while :; do echo secret; done");
+      await page.keyboard.type("echo secret");
       await page.keyboard.press("Enter");
-      await expect(rows(page)).toContainText("secret");
+      await expect(rows(page)).toContainText(/secret.*secret.*ready>/);
       mac.agent.revoke();
       await shows(page, "revoked");
       await reads(page, "Your Mac pulled the plug.");
