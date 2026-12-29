@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-screen="start">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Nothing but cells · Termlatch</title>
+    <link rel="stylesheet" href="../shared/base.css" />
+    <link rel="stylesheet" href="cells.css" />
+  </head>
+  <body>
+    <main class="app">
+      <section class="start" data-on="start">
+        <div class="page">
+          <div class="row">
+            <b>termlatch</b>
+            <button type="button" data-do="theme">
+              <span data-theme-name>Dark</span>
+            </button>
+          </div>
+          <h1>Use your Mac’s shell from another screen.</h1>
+          <div class="man">
+            <h2>Start</h2>
+            <p>
+              <button type="button" class="command" data-do="copy">
+                <span>% termlatch</span><span class="copy">copy</span>
+              </button>
+            </p>
+            <h2>Open</h2>
+            <p>
+              Scan the code your Mac prints, or open the link under it. Either works once,
+              for five minutes.
+            </p>
+            <h2>Allow</h2>
+            <p>
+              Your Mac asks before anything opens. Press <kbd>t</kbd> to allow typing,
+              <kbd>v</kbd> to allow looking. <kbd>Enter</kbd> alone means no.
+            </p>
+            <h2>Leave</h2>
+            <p>Disconnect here, or stop the command on your Mac.</p>
+          </div>
+        </div>
+        <figure>
+          <canvas
+            class="code"
+            role="img"
+            aria-label="Sample code made of blocks"
+          ></canvas>
+          <figcaption>Sample. Your Mac prints a real one.</figcaption>
+        </figure>
+      </section>
+
+      <section class="wait" data-on="wait">
+        <figure>
+          <canvas
+            class="code"
+            role="img"
+            aria-label="The code, losing blocks as time runs out"
+          ></canvas>
+          <figcaption>
+            <b data-bind="wait-left">4:41</b> left. The code empties as its time runs out.
+          </figcaption>
+        </figure>
+        <div class="page">
+          <h1>Waiting for a yes on your Mac.</h1>
+          <div class="mac">
+            <p>Your Mac is showing</p>
+            <div>iPhone, Safari wants a new shell here.</div>
+            <div class="answers">
+              <button type="button" data-do="live"><kbd>t</kbd> let it type</button>
+              <button type="button" data-do="look"><kbd>v</kbd> look only</button>
+              <button type="button" data-do="deny"><kbd>Enter</kbd> no</button>
+            </div>
+          </div>
+          <button type="button" class="link" data-do="start">Cancel</button>
+        </div>
+      </section>
+
+      <section class="work" data-on="live look lost">
+        <div class="term"></div>
+        <div class="gone" data-on="lost">
+          <p>
+            <b>Connection lost.</b> The shell is still running on your Mac. You can return
+            for <b><span data-bind="lost-left">48</span> seconds</b>; after that you need
+            a new code.
+          </p>
+          <button type="button" class="solid" data-do="retry">
+            <span class="idle">Reconnect</span><span class="busy">Reconnecting…</span>
+          </button>
+        </div>
+        <div class="bar">
+          <strong>
+            <span data-on="live">TYPING</span>
+            <span data-on="look">LOOKING ONLY</span>
+            <span data-on="lost">LOST</span>
+          </strong>
+          <span class="where">
+            <span data-on="live">Keys go to your Mac</span>
+            <span data-on="look">Keys go nowhere</span>
+            <span data-on="lost">Keys go nowhere</span>
+          </span>
+          <span class="acts" data-on="live look">
+            <span data-unasked>
+              <button type="button" data-do="look" data-mode="look">look only</button>
+              <button type="button" data-do="live" data-mode="live">type</button>
+              <button type="button" data-do="ask">disconnect</button>
+            </span>
+            <span data-asked hidden>
+              <button type="button" class="sure" data-do="leave">yes, disconnect</button>
+              <button type="button" data-do="stay">stay</button>
+            </span>
+          </span>
+        </div>
+        <div class="keys" data-on="live">
+          <button type="button" data-key="Escape">esc</button>
+          <button type="button" data-key="Tab">tab</button>
+          <button type="button" data-key="Control" aria-pressed="false">ctrl</button>
+          <button type="button" data-key="ArrowLeft" aria-label="Left">←</button>
+          <button type="button" data-key="ArrowDown" aria-label="Down">↓</button>
+          <button type="button" data-key="ArrowUp" aria-label="Up">↑</button>
+          <button type="button" data-key="ArrowRight" aria-label="Right">→</button>
+        </div>
+      </section>
+
+      <section class="ended" data-on="ended">
+        <h1>Disconnected.</h1>
+        <p>To come back, run <b>termlatch</b> on your Mac again.</p>
+        <button type="button" class="solid" data-do="start">Back to start</button>
+      </section>
+      <canvas class="flight" aria-hidden="true"></canvas>
+    </main>
+    <script type="module" src="cells.js"></script>
+  </body>
+</html>
