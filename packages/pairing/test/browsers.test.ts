@@ -36,6 +36,7 @@ declare global {
     grants: { epoch: number; mode: string }[];
     transport: ReturnType<typeof window.phone.connectTerminal>;
     bytes: number;
+    accepted: number;
     closedByMac: boolean;
     resized: boolean;
   }
@@ -54,7 +55,10 @@ function join(page: Page, link: string): Promise<Outcome> {
   return page.evaluate((value) => {
     history.replaceState(null, "", value);
     window.cancel = new AbortController();
-    return window.phone.pairPhone(window.display, window.cancel.signal);
+    window.accepted = 0;
+    return window.phone.pairPhone(window.display, window.cancel.signal, undefined, () => {
+      window.accepted++;
+    });
   }, link);
 }
 
@@ -190,6 +194,7 @@ describe.each(["chromium", "webkit"] as const)("%s pairing", (name) => {
         const result = join(page, link);
         if (reason !== "wrong code") {
           await reached.promise;
+          await page.waitForFunction(() => window.accepted === 1);
           if (reason === "disconnect") {
             await page.evaluate(() => window.cancel.abort());
             expect(await mac.done).toBeUndefined();
@@ -200,6 +205,9 @@ describe.each(["chromium", "webkit"] as const)("%s pairing", (name) => {
         }
         expect(await result).toBe("failed");
         expect(await mac.done).toBeUndefined();
+        expect(await page.evaluate(() => window.accepted)).toBe(
+          reason === "wrong code" ? 0 : 1,
+        );
         expect(steps).toEqual(reason === "wrong code" ? ["code"] : ["code", "mode"]);
         expect(await join(page, link)).toBe("failed");
       } finally {
@@ -263,10 +271,11 @@ describe.each(["chromium", "webkit"] as const)("%s pairing", (name) => {
       const link = Promise.withResolvers<string>();
       const page = await setup(browser, localRoom.origin, code.resolve);
       const opened = vi.fn(startShell);
+      const allow = Promise.withResolvers<string>();
       const mac = startRtcTerminal(
         localRoom.origin,
         link.resolve,
-        async (step) => (step === "code" ? code.promise : "type"),
+        async (step) => (step === "code" ? code.promise : allow.promise),
         opened,
       );
       onTestFinished(mac.revoke);
@@ -276,7 +285,11 @@ describe.each(["chromium", "webkit"] as const)("%s pairing", (name) => {
         window.grants = [];
         window.bytes = 0;
         window.closedByMac = false;
+        window.accepted = 0;
         window.transport = window.phone.connectTerminal(window.display, {
+          accepted() {
+            window.accepted++;
+          },
           text(value) {
             const frame = JSON.parse(value);
             if (frame.t === "grant") window.grants.push(frame);
@@ -290,6 +303,12 @@ describe.each(["chromium", "webkit"] as const)("%s pairing", (name) => {
           },
         });
       }, url);
+      await page.waitForFunction(() => window.accepted === 1);
+      expect(opened).not.toHaveBeenCalled();
+      expect(
+        await page.evaluate(() => window.bytes === 0 && window.grants.length === 0),
+      ).toBe(true);
+      allow.resolve("type");
       await page.waitForFunction(() => window.grants.length === 1 && window.bytes > 0);
       expect(opened).toHaveBeenCalledOnce();
       const shell = opened.mock.results[0]!.value as ReturnType<typeof startShell>;
@@ -337,6 +356,10 @@ describe.each(["chromium", "webkit"] as const)("%s pairing", (name) => {
       expect(await page.evaluate(() => window.bytes)).toBe(bytes);
       expect(write).toHaveBeenCalledOnce();
       expect(await mac.done).toBe("type");
+      expect(mac.ending).toBe("revoked");
+      expect(["stopped", "lost"]).toContain(
+        await page.evaluate(() => window.transport.done),
+      );
       expect(await join(page, url)).toBe("failed");
       expect(opened).toHaveBeenCalledOnce();
       expect(existsSync(pathJoin(dir, "forbidden"))).toBe(false);

@@ -18,12 +18,3 @@ export function fingerprint(sdp: string) {
 export function matches(expected: string, algorithm: string, value: string) {
   return algorithm.toLowerCase() === "sha-256" && value.toUpperCase() === expected;
 }
-
-export function loopbackSdp(sdp: string) {
-  return sdp
-    .split("\r\n")
-    .filter(
-      (line) => !line.startsWith("a=candidate:") || line.split(" ")[4] === "127.0.0.1",
-    )
-    .join("\r\n");
-}

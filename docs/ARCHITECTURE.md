@@ -42,8 +42,8 @@ The link is `https://<origin>/#v1.R.K`, also shown as a QR code. R is a 128-bit 
 
 Messages are compact JWE with exactly `alg=dir` and `enc=A256GCM`. Other algorithms, compression, unexpected headers and oversize messages are refused.
 
-1. Agent A registers R with an encrypted challenge `{v,r,role:"agent",kind:"challenge",a}`.
-2. Browser B decrypts it, creates attempt `b`, gathers all ICE candidates and sends an encrypted offer `{v,r,role:"browser",kind:"offer",a,b,sdp}`.
+1. Agent A registers R with an encrypted challenge `{v,r,role:"agent",kind:"challenge",a}`. Hosted challenges also carry the pinned HTTPS `origin`.
+2. Browser B decrypts it, checks the page origin in hosted mode, creates attempt `b`, gathers and filters ICE candidates using the [pairing settings](HOSTING.md#pairing-settings-for-the-future-trial) and sends an encrypted offer `{v,r,role:"browser",kind:"offer",a,b,sdp}`.
 3. A validates the offer and atomically reserves the invitation for the first valid offer. A second browser sees that the link is in use and gets no code.
 4. A sends an encrypted answer `{v,r,role:"agent",kind:"answer",a,b,offerHash,sdp}`, where `offerHash` is the SHA-256 of the offer SDP.
 5. Both check the DTLS fingerprints. B sends `ready` with both challenges. A verifies them on the reserved channel.

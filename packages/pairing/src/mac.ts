@@ -9,10 +9,13 @@ import {
   type CheckMessage,
 } from "@termlatch/protocol";
 import { frame, makeLink, hash, open, seal, nonce } from "./wire.ts";
-import { fingerprint, matches, loopbackSdp } from "./dtls.ts";
-import { approve, readPrompt, type Prompt } from "./approval.ts";
+import { fingerprint, matches } from "./dtls.ts";
+import { iceSdp } from "./ice.ts";
+import { macNetwork, STUN_SERVER } from "./network.ts";
+import { approve, readPrompt, type Prompt, type Refusal } from "./approval.ts";
 
 export type { Prompt };
+export type MacEnd = Refusal | "expired" | "revoked" | "disconnected" | "failed";
 
 type Frame = string | Uint8Array;
 type Attach = (
@@ -30,9 +33,9 @@ export function startMac(
   prompt: Prompt = readPrompt,
   attach?: Attach,
 ) {
-  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || new URL(origin).origin !== origin)
-    throw new Error("Local origin required");
-  const ws = new WebSocket(origin + "/signal", {
+  const network = macNetwork(origin, process.env.TERMLATCH_HOSTED_ORIGIN);
+  const ws = new WebSocket(network.signal, {
+    ...(network.hosted && { rejectUnauthorized: true }),
     origin,
     maxPayload: MAX_FRAME_BYTES,
     perMessageDeflate: false,
@@ -60,12 +63,36 @@ export function startMac(
   let result: Mode | undefined;
   let approvalDeadline = 0;
   let approvalTimer: ReturnType<typeof setTimeout> | undefined;
-  const timer = setTimeout(stop, 300000);
+  let ending: MacEnd | undefined;
+  const timer = setTimeout(
+    () => finish(phase === "approving" ? "timeout" : "expired"),
+    300000,
+  );
 
   function stop() {
+    finish("failed");
+  }
+
+  function disconnected() {
+    if (phase === "approving") return finish("phone-left");
+    if (phase === "terminal") return finish("disconnected");
+    stop();
+  }
+
+  function notifyStopped() {
+    try {
+      channel?.sendMessage(JSON.stringify({ t: "stopped" } satisfies CheckMessage));
+    } catch {
+      return;
+    }
+  }
+
+  function finish(reason: MacEnd) {
     if (signal.aborted) return;
+    ending = reason;
     forward = undefined;
-    controller.abort();
+    controller.abort(reason);
+    if (reason === "revoked") notifyStopped();
     clearTimeout(timer);
     clearTimeout(approvalTimer);
     key.fill(0);
@@ -108,7 +135,7 @@ export function startMac(
       if (!forward || !channel?.isOpen() || pc?.state() !== "connected") return stop();
       return forward(data instanceof ArrayBuffer ? new Uint8Array(data) : data);
     }
-    if (!connected()) return stop();
+    if (!connected()) return disconnected();
     const msg = readCheck(data);
     if (phase === "approved" && msg?.t === "confirmed") {
       if (Date.now() >= approvalDeadline) return stop();
@@ -127,15 +154,20 @@ export function startMac(
     if (!matches(expected, actual.algorithm, actual.value)) return stop();
     phase = "approving";
     approvalDeadline = Date.now() + 60000;
-    approvalTimer = setTimeout(stop, 60000);
+    approvalTimer = setTimeout(
+      () => finish(phase === "approving" ? "timeout" : "failed"),
+      60000,
+    );
     const mode = await approve(
       prompt,
       signal,
       expires,
       (code) => send({ t: "code", code }),
       connected,
+      () => send({ t: "accepted" }),
     );
-    if (!mode || !connected() || phase !== "approving") return stop();
+    if (mode !== "view" && mode !== "type") return finish(mode);
+    if (!connected() || phase !== "approving") return stop();
     key.fill(0);
     approvedMode = mode;
     phase = "approved";
@@ -147,16 +179,18 @@ export function startMac(
     ws.send(frame({ t: "reject" }));
   }
 
-  function reserve(sdp: string, b: string, expected: string) {
+  function reserve(offer: string, sdp: string, b: string, expected: string) {
     const peer = new rtc.PeerConnection("pairing", {
-      iceServers: [],
-      bindAddress: "127.0.0.1",
+      ...(network.hosted
+        ? { iceServers: [STUN_SERVER] }
+        : { iceServers: [], bindAddress: "127.0.0.1" }),
       maxMessageSize: MAX_FRAME_BYTES,
     });
     pc = peer;
     peer.onStateChange((state) => {
       if (pc !== peer) return;
-      if (state === "closed" || state === "disconnected" || state === "failed") stop();
+      if (state === "closed" || state === "disconnected" || state === "failed")
+        disconnected();
     });
     peer.onDataChannel((dc) => {
       if (pc !== peer) return;
@@ -169,8 +203,8 @@ export function startMac(
       )
         return stop();
       channel = dc;
-      dc.onClosed(stop);
-      dc.onError(stop);
+      dc.onClosed(disconnected);
+      dc.onError(disconnected);
       dc.onMessage((data) => {
         void receive(data, b, expected).catch(stop);
       });
@@ -180,6 +214,10 @@ export function startMac(
       if (!live() || phase !== "reserved") return stop();
       const description = peer.localDescription();
       if (!description || !fingerprint(description.sdp)) return stop();
+      const local = network.hosted
+        ? iceSdp(description.sdp, true, "local")
+        : description.sdp;
+      if (!local) return stop();
       const body = await seal(key, {
         v,
         r,
@@ -187,8 +225,8 @@ export function startMac(
         kind: "answer",
         a,
         b,
-        offerHash: await hash(sdp),
-        sdp: description.sdp,
+        offerHash: await hash(offer),
+        sdp: local,
       });
       if (!live() || phase !== "reserved") return stop();
       phase = "ready";
@@ -199,7 +237,7 @@ export function startMac(
       if (pc === peer && state === "complete") void answer().catch(stop);
     });
     try {
-      peer.setRemoteDescription(loopbackSdp(sdp), "offer");
+      peer.setRemoteDescription(sdp, "offer");
       phase = "reserved";
     } catch {
       pc = undefined;
@@ -224,11 +262,13 @@ export function startMac(
     if (!expected || offer?.kind !== "offer" || offer.a !== a) {
       return rejectOffer();
     }
-    reserve(offer.sdp, offer.b, expected);
+    const sdp = iceSdp(offer.sdp, network.hosted, "offer");
+    if (!sdp) return rejectOffer();
+    reserve(offer.sdp, sdp, offer.b, expected);
   }
 
   function signallingEnded() {
-    if (phase !== "terminal") stop();
+    if (phase !== "terminal") disconnected();
   }
   ws.once("error", signallingEnded);
   ws.once("close", signallingEnded);
@@ -238,11 +278,24 @@ export function startMac(
     void handle(raw.toString()).catch(stop);
   });
   ws.once("open", () => {
-    void seal(key, { v, r, role: "agent", kind: "challenge", a })
+    void seal(key, {
+      v,
+      r,
+      role: "agent",
+      kind: "challenge",
+      a,
+      ...(network.hosted && { origin }),
+    })
       .then((body) => {
         if (live()) ws.send(frame({ t: "register", v, room: r, body }));
       })
       .catch(stop);
   });
-  return { stop, done: done.promise };
+  return {
+    stop: () => finish(phase === "terminal" ? "revoked" : "stopped"),
+    done: done.promise,
+    get ending() {
+      return ending;
+    },
+  };
 }
