@@ -21,6 +21,7 @@ const REACH = 95;
 const CLICK = 12;
 
 const work: Scene[] = [
+  "returning",
   "typing",
   "holding",
   "looking",
@@ -30,7 +31,7 @@ const work: Scene[] = [
   "revoked",
 ];
 const live: Scene[] = ["typing", "holding", "looking"];
-const lying: Scene[] = ["denied", "failed", "ended", "left", "lost", "revoked"];
+const lying: Scene[] = ["denied", "failed", "gone", "ended", "left", "lost", "revoked"];
 const plugs: Partial<Record<Scene, PortName>> = {
   typing: "type",
   holding: "look",
@@ -42,6 +43,7 @@ const under: Partial<Record<Scene, { slim: number; wide: number; across: number 
   accepted: { slim: 40, wide: 50, across: 17 },
 };
 const beside: Partial<Record<Scene, number>> = {
+  returning: 0.44,
   ended: 0.62,
   left: 0.62,
   lost: 0.3,
@@ -51,6 +53,7 @@ const places: Partial<Record<Scene, { slim: Point; wide: Point }>> = {
   connecting: { slim: { x: 0.6, y: 0.6 }, wide: { x: 0.66, y: 0.62 } },
   reaching: { slim: { x: 0.6, y: 0.7 }, wide: { x: 0.66, y: 0.62 } },
   failed: { slim: { x: 0.5, y: 0.9 }, wide: { x: 0.66, y: 0.84 } },
+  gone: { slim: { x: 0.5, y: 0.9 }, wide: { x: 0.66, y: 0.84 } },
   busy: { slim: { x: 0.24, y: 0.86 }, wide: { x: 0.42, y: 0.8 } },
   denied: { slim: { x: 0.5, y: 0.88 }, wide: { x: 0.66, y: 0.84 } },
   refused: { slim: { x: 0.36, y: 0.84 }, wide: { x: 0.44, y: 0.8 } },

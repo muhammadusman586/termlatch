@@ -5,7 +5,7 @@ import { Terminal, type ITheme } from "@xterm/xterm";
 import { dark, narrow } from "./media.js";
 import type { Screen, Size } from "./session.js";
 
-export type Use = "type" | "hold" | "view" | "done";
+export type Use = "type" | "hold" | "view" | "wait" | "done";
 
 export type TerminalView = Screen & {
   open(): void;
@@ -85,7 +85,7 @@ export function createTerminal(
   terminal.attachCustomKeyEventHandler(() => use === "type");
 
   function applyUse(): void {
-    terminal.options.disableStdin = use === "view" || use === "done";
+    terminal.options.disableStdin = ["view", "wait", "done"].includes(use);
     terminal.options.altClickMovesCursor = use === "type";
     terminal.options.theme = theme(use);
     const { textarea } = terminal;

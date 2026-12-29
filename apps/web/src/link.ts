@@ -10,14 +10,15 @@ export type Link =
   | { kind: "loopback"; invite: string; connect: Connect }
   | { kind: "pairing"; connect: ConnectPairing };
 
+export const loopback = () => webSocket(`ws://${location.host}/terminal`);
+
 export function takeLink(live = false): Link | undefined {
   if (!live && shape.test(location.hash)) {
     return { kind: "pairing", connect: webRtc() };
   }
   const invite = takeInvite();
   if (live || !invite) return undefined;
-  const connect = webSocket(`ws://${location.host}/terminal`);
-  return { kind: "loopback", invite, connect };
+  return { kind: "loopback", invite, connect: loopback() };
 }
 
 export const firstLink = takeLink();

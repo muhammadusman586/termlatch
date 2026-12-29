@@ -101,6 +101,8 @@ export class Pairing {
       case "waiting":
         return { name: "connecting" };
       case "denied":
+      case "returning":
+      case "gone":
         return { name: "failed" };
       case "lost": {
         const { granted, reason } = state;

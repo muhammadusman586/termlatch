@@ -8,7 +8,9 @@ import {
   type ClientMessage,
   type Mode,
 } from "@termlatch/protocol";
-import type { Connect, Transport } from "./transport.js";
+import { comeBack, type Failure } from "./comeback.js";
+import type { Recovery } from "./recovery.js";
+import type { Connect, Transport, TransportEvents } from "./transport.js";
 
 export type Size = { cols: number; rows: number };
 
@@ -22,6 +24,8 @@ export type State =
   | { name: "waiting" }
   | { name: "denied" }
   | { name: "connected"; mode: Mode }
+  | { name: "returning" }
+  | { name: "gone"; reason: Failure }
   | { name: "left" }
   | { name: "ended"; code: number | null; signal?: number | undefined }
   | { name: "lost"; granted: boolean; reason: "closed" | "invalid" };
@@ -38,12 +42,23 @@ export type SessionOptions = {
   onState(state: State): void;
   onGap(): void;
   onRefused(refusal: Refusal): void;
+  recovery?: Recovery;
+  onFresh?(): Screen;
+  onReloadOff?(): void;
 };
+
+type Phase = "hello" | "returning" | "replay" | "open";
 
 export class Session {
   readonly #options: SessionOptions;
-  readonly #transport: Transport;
-  readonly #steps: Step[] = [];
+  readonly #recovery: Recovery | undefined;
+  #transport!: Transport;
+  #screen: Screen;
+  #steps: Step[] = [];
+  #phase: Phase = "hello";
+  #turn = 0;
+  #cursor: number | null = null;
+  #through = 0;
   #state: State = { name: "connecting" };
   #epoch = 0;
   #typing = false;
@@ -55,16 +70,16 @@ export class Session {
 
   constructor(options: SessionOptions) {
     this.#options = options;
-    this.#transport = options.connect({
-      open: () => this.#open(),
-      text: (message) => this.#text(message),
-      binary: (data) => this.#output(data),
-      close: () => this.#lose("closed"),
-    });
+    this.#recovery = options.recovery;
+    this.#screen = options.screen;
+    if (this.#recovery?.ticket) {
+      this.#state = { name: "returning" };
+      this.#comeBack();
+    } else this.#transport = options.connect(this.#events());
   }
 
   get live(): boolean {
-    return ["connecting", "waiting", "connected"].includes(this.#state.name);
+    return ["connecting", "waiting", "returning", "connected"].includes(this.#state.name);
   }
 
   type(data: Uint8Array): void {
@@ -86,8 +101,57 @@ export class Session {
 
   leave(): void {
     if (this.#state.name !== "connected") return;
+    this.#sayLeave();
     this.#change({ name: "left" });
     this.#transport.close();
+  }
+
+  #events(): TransportEvents {
+    const turn = ++this.#turn;
+    const current = (act: () => void) => {
+      if (turn === this.#turn) act();
+    };
+    return {
+      open: () => current(() => void this.#open()),
+      text: (message) => current(() => this.#text(message)),
+      binary: (data) => current(() => this.#output(data)),
+      close: () => current(() => this.#closed()),
+    };
+  }
+
+  #closed(): void {
+    if (!this.live) return;
+    if (!this.#recovery?.ticket) return this.#lose("closed");
+    if (this.#state.name !== "returning") this.#change({ name: "returning" });
+    this.#comeBack();
+  }
+
+  #comeBack(): void {
+    const intact = this.#epoch > 0 && this.#received === this.#acked;
+    this.#turn += 1;
+    this.#phase = "returning";
+    this.#typing = false;
+    this.#steps = [];
+    comeBack({
+      connect: this.#options.connect,
+      recovery: this.#recovery!,
+      seq: intact ? this.#acked : null,
+      back: (transport, seq) => {
+        this.#transport = transport;
+        this.#cursor = seq;
+        return this.#events();
+      },
+      fail: (reason) => {
+        if (this.#epoch > 0) this.#lose("closed");
+        else this.#change({ name: "gone", reason });
+      },
+    });
+  }
+
+  #sayLeave(): void {
+    if (this.#recovery?.ticket && this.#epoch > 0) {
+      this.#send({ t: "leave", epoch: this.#epoch });
+    }
   }
 
   #canType(): boolean {
@@ -110,6 +174,7 @@ export class Session {
 
   #change(state: State): void {
     this.#state = state;
+    if (!this.live) this.#recovery?.forget();
     this.#options.onState(state);
   }
 
@@ -118,14 +183,25 @@ export class Session {
   }
 
   #reject(): void {
+    this.#sayLeave();
     this.#lose("invalid");
     this.#transport.close();
   }
 
-  #open(): void {
+  async #open(): Promise<void> {
     const { invite } = this.#options;
     if (invite === undefined) return this.#reject();
-    this.#send({ t: "hello", v: PROTOCOL_VERSION, method: "loopback", invite });
+    const hello = {
+      t: "hello",
+      v: PROTOCOL_VERSION,
+      method: "loopback",
+      invite,
+    } as const;
+    if (this.#recovery) {
+      const resumeKey = await this.#recovery.prepare();
+      if (!this.live) return this.#recovery.forget();
+      this.#send(resumeKey ? { ...hello, resumeKey } : hello);
+    } else this.#send(hello);
     this.#change({ name: "waiting" });
   }
 
@@ -134,17 +210,50 @@ export class Session {
     const message = parseAgentMessage(text);
     if (!message) return this.#reject();
     if (message.t === "grant") return this.#grant(message);
-    if (message.t === "denied" && this.#epoch === 0) {
+    if (message.t === "denied" && this.#phase === "hello") {
       this.#change({ name: "denied" });
       return this.#transport.close();
     }
-    if (this.#epoch === 0) return this.#reject();
+    if (message.t === "replay") return this.#replay(message);
+    if (!this.#ready) return this.#reject();
     this.#control(message);
   }
 
+  get #ready(): boolean {
+    return this.#phase === "open" || this.#phase === "replay";
+  }
+
+  #replay({ epoch, seq, through, cols, rows }: AgentMessage & { t: "replay" }): void {
+    if (
+      this.#phase !== "returning" ||
+      epoch <= this.#epoch ||
+      seq !== (this.#cursor ?? 0) ||
+      through < seq
+    ) {
+      return this.#reject();
+    }
+    if (this.#cursor === null) {
+      this.#screen = this.#options.onFresh?.() ?? this.#screen;
+      this.#writing = 0;
+    }
+    this.#phase = "replay";
+    this.#epoch = epoch;
+    this.#through = through;
+    this.#received = seq;
+    this.#acked = -1;
+    this.#add({ seq, size: { cols, rows } });
+  }
+
+  #mayGrant(epoch: number, seq: number): boolean {
+    if (epoch <= this.#epoch) return false;
+    if (this.#phase === "hello") return true;
+    if (this.#phase === "replay" && this.#acked !== this.#through) return false;
+    return this.#ready && seq === this.#received;
+  }
+
   #grant({ epoch, mode, seq, cols, rows }: AgentMessage & { t: "grant" }): void {
-    const later = this.#epoch > 0;
-    if (epoch <= this.#epoch || (later && seq !== this.#received)) return this.#reject();
+    if (!this.#mayGrant(epoch, seq)) return this.#reject();
+    this.#phase = "open";
     this.#epoch = epoch;
     this.#typing = false;
     this.#received = seq;
@@ -170,6 +279,12 @@ export class Session {
         });
       case "ping":
         return this.#send({ t: "pong", epoch: this.#epoch, id: message.id });
+      case "ticket":
+        if (!this.#recovery) return this.#reject();
+        return this.#recovery.keep(message.ticket);
+      case "reload-off":
+        if (!this.#recovery) return this.#reject();
+        return this.#options.onReloadOff?.();
       case "gap":
         return this.#options.onGap();
       case "exit":
@@ -185,7 +300,7 @@ export class Session {
 
   #output(data: Uint8Array): void {
     if (!this.live) return;
-    if (this.#epoch === 0 || data.byteLength > MAX_FRAME_BYTES) return this.#reject();
+    if (!this.#ready || data.byteLength > MAX_FRAME_BYTES) return this.#reject();
     this.#add({ seq: ++this.#received, data });
   }
 
@@ -200,12 +315,14 @@ export class Session {
       this.#steps.shift();
       const { seq } = step;
       if ("size" in step) {
-        this.#options.screen.resize(step.size);
+        this.#screen.resize(step.size);
         step.done?.();
         this.#finish(seq);
       } else {
         this.#writing += 1;
-        this.#options.screen.write(step.data, () => {
+        const turn = this.#turn;
+        this.#screen.write(step.data, () => {
+          if (turn !== this.#turn) return;
           this.#writing -= 1;
           this.#finish(seq);
         });
@@ -215,7 +332,9 @@ export class Session {
 
   #finish(seq: number | undefined): void {
     if (seq !== undefined) this.#shown = seq;
+    const turn = this.#turn;
     queueMicrotask(() => {
+      if (turn !== this.#turn) return;
       this.#run();
       this.#ack();
     });
