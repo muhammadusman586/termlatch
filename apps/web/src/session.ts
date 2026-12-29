@@ -9,7 +9,7 @@ import {
   type Mode,
 } from "@termlatch/protocol";
 import { comeBack, type Failure } from "./comeback.js";
-import type { Recovery } from "./recovery.js";
+import { RECOVERY_MS, type Recovery } from "./recovery.js";
 import type { Connect, Transport, TransportEvents } from "./transport.js";
 
 export type Size = { cols: number; rows: number };
@@ -43,6 +43,7 @@ export type SessionOptions = {
   onGap(): void;
   onRefused(refusal: Refusal): void;
   recovery?: Recovery;
+  leaving?(): boolean;
   onFresh?(): Screen;
   onReloadOff?(): void;
 };
@@ -59,6 +60,7 @@ export class Session {
   #turn = 0;
   #cursor: number | null = null;
   #through = 0;
+  #until: number | undefined;
   #state: State = { name: "connecting" };
   #epoch = 0;
   #typing = false;
@@ -132,10 +134,13 @@ export class Session {
     this.#phase = "returning";
     this.#typing = false;
     this.#steps = [];
+    this.#until ??= Date.now() + RECOVERY_MS;
     comeBack({
       connect: this.#options.connect,
       recovery: this.#recovery!,
       seq: intact ? this.#acked : null,
+      until: this.#until,
+      leaving: () => this.#options.leaving?.() ?? false,
       back: (transport, seq) => {
         this.#transport = transport;
         this.#cursor = seq;
@@ -254,6 +259,7 @@ export class Session {
   #grant({ epoch, mode, seq, cols, rows }: AgentMessage & { t: "grant" }): void {
     if (!this.#mayGrant(epoch, seq)) return this.#reject();
     this.#phase = "open";
+    this.#until = undefined;
     this.#epoch = epoch;
     this.#typing = false;
     this.#received = seq;

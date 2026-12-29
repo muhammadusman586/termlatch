@@ -15,6 +15,7 @@ let states: State[];
 let screens: string[][];
 let writes: (() => void)[];
 let reloadOff: number;
+let leaving: boolean;
 let recovery: Recovery & { ticket: string | undefined };
 let session: Session;
 
@@ -74,6 +75,7 @@ function start(
   session = new Session({
     ...(ticket ? {} : { invite }),
     recovery,
+    leaving: () => leaving,
     connect: (events) => {
       const socket: Socket = { ...events, sent: [], closed: false };
       sockets.push(socket);
@@ -108,6 +110,7 @@ beforeEach(() => {
   screens = [];
   writes = [];
   reloadOff = 0;
+  leaving = false;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -231,6 +234,93 @@ describe("a dropped connection", () => {
     expect(screens.at(-1)).toEqual(["80x24", "whole"]);
   });
 
+  it("shares one minute between losses", async () => {
+    last().close();
+    await settle();
+    await comeBack(token("b"));
+    await vi.advanceTimersByTimeAsync(40_000);
+    last().close();
+    await settle();
+    last().open();
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(states.at(-1)).toEqual({ name: "returning" });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(states.at(-1)).toMatchObject({ name: "lost" });
+  });
+
+  it("has a new minute after a completed return", async () => {
+    last().close();
+    await settle();
+    await comeBack(token("b"));
+    await vi.advanceTimersByTimeAsync(40_000);
+    replay(2, 0, 0);
+    await settle();
+    grant(3, 0);
+    await draw();
+    last().close();
+    await settle();
+    last().open();
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(states.at(-1)).toEqual({ name: "returning" });
+  });
+
+  it("does not connect again when the minute ended during the replay", async () => {
+    last().close();
+    await settle();
+    await comeBack(token("b"));
+    replay(2, 0, 1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    last().close();
+    await settle();
+    expect(sockets).toHaveLength(2);
+    expect(states.at(-1)).toMatchObject({ name: "lost" });
+  });
+
+  it("keeps its cursor when it is cut off before the proof", async () => {
+    last().close();
+    await settle();
+    last().open();
+    last().close();
+    await nextTry();
+    last().open();
+    expect(said()).toEqual([{ t: "resume", v: 1, ticket: token("a"), seq: 0 }]);
+  });
+
+  it("tries its cursor again with the same ticket when the history is gone", async () => {
+    last().close();
+    await settle();
+    await challenge();
+    last().close();
+    await nextTry();
+    await challenge();
+    expect(said()[0]).toMatchObject({ seq: null });
+    receive({ t: "reload-off" });
+    expect(recovery.forget).not.toHaveBeenCalled();
+    last().close();
+    await nextTry();
+    await comeBack(token("b"));
+    expect(said()[0]).toEqual({ t: "resume", v: 1, ticket: token("a"), seq: 0 });
+    replay(2, 0, 0);
+    await settle();
+    grant(3, 0);
+    expect(states.at(-1)).toEqual({ name: "connected", mode: "type" });
+  });
+
+  it("comes back to looking only when the Mac changed it meanwhile", async () => {
+    last().close();
+    await settle();
+    await comeBack(token("b"));
+    replay(2, 0, 0);
+    await settle();
+    grant(3, 0, "view");
+    session.type(bytes("x"));
+    session.resize({ cols: 90, rows: 30 });
+    await settle();
+    expect(states.at(-1)).toEqual({ name: "connected", mode: "view" });
+    expect(typed()).toEqual([]);
+    expect(said().some((message) => message?.t === "resize")).toBe(false);
+  });
+
   it("falls back to everything when the Mac refuses the cursor", async () => {
     last().close();
     await settle();
@@ -256,10 +346,10 @@ describe("a dropped connection", () => {
     ).toHaveLength(1);
   });
 
-  it("is lost after two refusals", async () => {
+  it("is lost after three refusals", async () => {
     last().close();
     await settle();
-    for (let i = 0; i < 2; i += 1) {
+    for (let i = 0; i < 3; i += 1) {
       last().open();
       last().close();
       await nextTry();
@@ -267,7 +357,7 @@ describe("a dropped connection", () => {
     expect(states.at(-1)).toEqual({ name: "lost", granted: true, reason: "closed" });
     expect(recovery.forget).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(5000);
-    expect(sockets).toHaveLength(3);
+    expect(sockets).toHaveLength(4);
   });
 
   it("is lost two seconds after the Mac cannot be reached", async () => {
@@ -281,6 +371,17 @@ describe("a dropped connection", () => {
     expect(states.at(-1)).toEqual({ name: "returning" });
     await vi.advanceTimersByTimeAsync(200);
     expect(states.at(-1)).toMatchObject({ name: "lost" });
+  });
+
+  it("does not use the ticket while the page is going away", async () => {
+    leaving = true;
+    last().close();
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(sockets).toHaveLength(1);
+    expect(states.at(-1)).toEqual({ name: "returning" });
+    leaving = false;
+    await nextTry();
+    expect(sockets).toHaveLength(2);
   });
 
   it("ignores the old connection once it dropped", async () => {

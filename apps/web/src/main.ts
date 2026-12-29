@@ -12,6 +12,7 @@ import { createTerminal, loadFonts, type TerminalView, type Use } from "./termin
 const RESIZE_DELAY_MS = 100;
 const CONNECTING_DELAY_MS = 300;
 const NOTE_MS = 4000;
+const LEAVING_MS = 3000;
 
 const root = document.documentElement;
 const get = <T extends HTMLElement = HTMLElement>(id: string) =>
@@ -68,6 +69,8 @@ const cord = createCord({
 let state: PageState = { name: "connecting" };
 let holding = false;
 let fragile = false;
+let leaving = false;
+let leavingTimer: ReturnType<typeof setTimeout> | undefined;
 let session: Session | Pairing | undefined;
 let terminal: TerminalView | undefined;
 let resizeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -270,6 +273,7 @@ function start(link: Link | StoredRecovery): void {
     ...options,
     ...(saved ? { connect: loopback() } : { connect: link.connect, invite: link.invite }),
     recovery: saved ? link : new StoredRecovery(),
+    leaving: () => leaving,
     onFresh: freshTerminal,
     onReloadOff: () => {
       if (fragile) return;
@@ -342,6 +346,18 @@ new ResizeObserver(() => {
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(fit, RESIZE_DELAY_MS);
 }).observe(container);
+
+function leave(on: boolean): void {
+  clearTimeout(leavingTimer);
+  leaving = on;
+}
+
+addEventListener("beforeunload", () => {
+  leave(true);
+  leavingTimer = setTimeout(() => leave(false), LEAVING_MS);
+});
+addEventListener("pagehide", () => leave(true));
+addEventListener("pageshow", () => leave(false));
 
 addEventListener("hashchange", () => {
   const link = takeLink(session?.live);
