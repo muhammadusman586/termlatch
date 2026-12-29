@@ -207,7 +207,6 @@ export type TerminalEnd = "stopped" | "lost" | "closed" | "failed" | "busy";
 
 export type TerminalEvents = {
   accepted?(): void;
-  enrolled?(): void;
   text(message: string): void;
   binary(data: Uint8Array): void;
   close(reason: TerminalEnd): void;
@@ -215,7 +214,7 @@ export type TerminalEvents = {
 
 export function connectTerminal(
   showCode: (code: string) => void,
-  events: TerminalEvents,
+  events: TerminalEvents & { enrolled?(): void },
 ) {
   const controller = new AbortController();
   let sender: ReturnType<typeof terminalSender> | undefined;
@@ -224,9 +223,23 @@ export function connectTerminal(
   let phone: string | undefined;
   let mode: Mode | undefined;
   let enrolling = false;
+  let epoch = 0;
+  let active: RTCDataChannel | undefined;
   let lastPulse = 0;
   let watch: ReturnType<typeof setInterval> | undefined;
   function end(reason: TerminalEnd) {
+    if (
+      reason === "closed" &&
+      epoch &&
+      events.enrolled &&
+      active?.readyState === "open"
+    ) {
+      try {
+        active.send(JSON.stringify({ t: "leave", epoch }));
+      } catch {
+        reason = "lost";
+      }
+    }
     if (record && (reason === "stopped" || reason === "closed")) forget(record);
     clearInterval(watch);
     ending ??= reason;
@@ -238,6 +251,7 @@ export function connectTerminal(
     showCode,
     controller.signal,
     (dc) => {
+      active = dc;
       sender = terminalSender(dc, () => end("lost"));
       dc.binaryType = "arraybuffer";
       dc.onmessage = ({ data }) => {
@@ -292,7 +306,10 @@ export function connectTerminal(
             return end("lost");
           }
           const terminal = typeof data === "string" ? parseAgentMessage(data) : undefined;
-          if (terminal?.t === "grant") mode = terminal.mode;
+          if (terminal?.t === "grant") {
+            mode = terminal.mode;
+            epoch = terminal.epoch;
+          }
           if (terminal?.t === "exit" && record) forget(record);
           if (readCheck(data)?.t === "stopped") return end("stopped");
           if (

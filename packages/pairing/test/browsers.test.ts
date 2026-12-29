@@ -254,6 +254,151 @@ describe.each(["chromium", "webkit"] as const)("%s pairing", (name) => {
     expect(displayed.mock.calls.length).toBe(0);
   }, 15000);
 
+  it("returns the same shell twice only after fresh owner approval", async () => {
+    const dir = mkdtempSync(pathJoin(tmpdir(), "termlatch-return-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    vi.stubEnv("SHELL", "/bin/bash");
+    vi.stubEnv("HOME", dir);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    writeFileSync(pathJoin(dir, ".bashrc"), 'cd "$HOME"\nPS1="ready>"\n');
+    const relay = await local();
+    onTestFinished(() => relay.stop());
+    const link = Promise.withResolvers<string>();
+    let code = Promise.withResolvers<string>();
+    let allow = Promise.withResolvers<string>();
+    const page = await setup(browser, relay.origin, (value) => code.resolve(value));
+    const notices: string[] = [];
+    const opened = vi.fn(startShell);
+    const mac = startRtcTerminal(
+      relay.origin,
+      link.resolve,
+      async (step) => (step === "mode" ? "type" : allow.promise),
+      opened,
+      undefined,
+      { notice: (text) => notices.push(text) },
+    );
+    onTestFinished(mac.revoke);
+    await page.evaluate(
+      (url) => {
+        history.replaceState(null, "", url);
+        window.accepted = 0;
+        window.bytes = 0;
+        window.transport = window.phone.connectTerminal(window.display, {
+          enrolled() {
+            window.accepted++;
+          },
+          binary(data) {
+            window.bytes += data.length;
+          },
+          text() {},
+          close() {
+            window.closedByMac = true;
+          },
+        });
+      },
+      await link.promise,
+    );
+    allow.resolve(await code.promise);
+    await page.waitForFunction(() => window.accepted && window.bytes > 0, null, {
+      timeout: 5000,
+    });
+    const shell = opened.mock.results[0]!.value as ReturnType<typeof startShell>;
+    const write = vi.spyOn(shell, "write");
+    for (let round = 1; round <= 3; round++) {
+      code = Promise.withResolvers<string>();
+      allow = Promise.withResolvers<string>();
+      if (round === 2) mac.viewOnly();
+      await page.reload();
+      await page.addScriptTag({ content: script });
+      await page.evaluate(() => {
+        window.bytes = 0;
+        window.grants = [];
+        window.accepted = 0;
+        let epoch = 0,
+          seq = 0;
+        function ack() {
+          window.transport.send(JSON.stringify({ t: "ack", epoch, seq }));
+        }
+        window.transport = window.phone.returnTerminal(window.display, {
+          binary(data) {
+            window.bytes += data.length;
+            seq++;
+            ack();
+          },
+          text(raw) {
+            const msg = JSON.parse(raw);
+            if (msg.t === "replay") {
+              window.accepted++;
+              epoch = msg.epoch;
+              seq = msg.seq;
+              if (seq === msg.through) ack();
+            }
+            if (msg.t === "size") {
+              seq++;
+              ack();
+            }
+            if (msg.t === "grant") {
+              window.grants.push(msg);
+              const input = new Uint8Array(5);
+              new DataView(input.buffer).setUint32(0, msg.epoch);
+              input[4] = 3;
+              window.transport.send(input);
+            }
+          },
+          close() {
+            window.closedByMac = true;
+          },
+        });
+      });
+      await vi.waitFor(async () =>
+        expect(await page.evaluate(() => !!window.closedByMac)).toBe(false),
+      );
+      const digits = await Promise.race([
+        code.promise,
+        page
+          .waitForFunction(() => window.closedByMac, null, { timeout: 7000 })
+          .then(() => ""),
+      ]);
+      expect(digits.length, notices.join(",")).toBe(4);
+      expect(
+        await page.evaluate(() => [window.accepted, window.bytes, window.grants.length]),
+      ).toEqual([0, 0, 0]);
+      if (round === 3) {
+        allow.resolve(digits === "0000" ? "0001" : "0000");
+        await mac.done;
+        await page.waitForFunction(() => window.closedByMac);
+        expect(
+          await page.evaluate(() => [
+            window.accepted,
+            window.bytes,
+            window.grants.length,
+          ]),
+        ).toEqual([0, 0, 0]);
+        break;
+      }
+      allow.resolve(digits);
+      await page.waitForFunction(
+        () => window.grants.length === 1 && window.bytes > 0,
+        null,
+        { timeout: 5000 },
+      );
+      expect(await page.evaluate(() => window.grants[0]?.mode)).toBe(
+        round === 1 ? "type" : "view",
+      );
+      await vi.waitFor(() =>
+        expect(notices.filter((text) => text.startsWith("Phone returned"))).toHaveLength(
+          round,
+        ),
+      );
+      expect(opened).toHaveBeenCalledOnce();
+      await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+    }
+    mac.revoke();
+    await mac.done;
+  }, 30000);
+
   async function openTerminal(slow = false) {
     const localRoom = await local();
     onTestFinished(() => localRoom.stop());
