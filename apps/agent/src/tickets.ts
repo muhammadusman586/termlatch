@@ -1,11 +1,11 @@
 import { createPublicKey, randomBytes, timingSafeEqual, verify } from "node:crypto";
 import { resumeProof } from "@termlatch/protocol";
 
-export const reconnectWindow = 60_000;
+const reconnectWindow = 60_000;
 
 const random = () => randomBytes(32).toString("base64url");
 
-export function tickets(origin: string, resumeKey: string) {
+export function tickets(origin: string, resumeKey: string, expire: () => void) {
   const raw = Buffer.from(resumeKey, "base64url");
   if (raw.length !== 65 || raw[0] !== 4 || raw.toString("base64url") !== resumeKey)
     throw Error("Invalid reconnect key");
@@ -20,6 +20,11 @@ export function tickets(origin: string, resumeKey: string) {
   });
   let current: string | undefined = random();
   let deadline = 0;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  function complete() {
+    clearTimeout(timeout);
+    deadline = 0;
+  }
   function valid(ticket: string) {
     return (
       current !== undefined &&
@@ -32,12 +37,18 @@ export function tickets(origin: string, resumeKey: string) {
     get current() {
       return current;
     },
-    disconnect() {
-      if (current && !deadline) deadline = Date.now() + reconnectWindow;
+    get expired() {
+      return deadline !== 0 && Date.now() >= deadline;
     },
+    disconnect() {
+      if (!current || deadline) return;
+      deadline = Date.now() + reconnectWindow;
+      timeout = setTimeout(expire, reconnectWindow);
+    },
+    complete,
     revoke() {
       current = undefined;
-      deadline = 0;
+      complete();
     },
     challenge(ticket: string, seq: number | null) {
       if (!valid(ticket)) return;
@@ -45,7 +56,8 @@ export function tickets(origin: string, resumeKey: string) {
       const data = resumeProof(origin, nonce, ticket, seq);
       return {
         nonce,
-        consume(signature: string) {
+        seq,
+        prove(signature: string) {
           if (
             !valid(ticket) ||
             !verify(
@@ -56,9 +68,11 @@ export function tickets(origin: string, resumeKey: string) {
             )
           )
             return;
-          deadline = 0;
-          current = random();
-          return current;
+          return function rotate() {
+            if (!valid(ticket)) return;
+            current = random();
+            return current;
+          };
         },
       };
     },
