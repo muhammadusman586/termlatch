@@ -12,18 +12,15 @@ import { fingerprint } from "./dtls.ts";
 import { terminalSender } from "./sender.ts";
 import { iceSdp } from "./ice.ts";
 
-async function verify(pc: RTCPeerConnection, expected: string) {
-  const transport = pc.sctp?.transport;
-  if (!transport || transport.state !== "connected") return false;
-  const cert = transport.getRemoteCertificates()[0];
-  if (!cert) return false;
-  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", cert));
-  return (
-    Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0"))
-      .join(":")
-      .toUpperCase() === expected
-  );
-}
+import { verify } from "./certificate.ts";
+import {
+  readReturn,
+  returnFrame,
+  parseAgentMessage,
+  type ReturnRecord,
+} from "@termlatch/protocol";
+import { prepareKey, save, forget, loadKey } from "./phone-store.ts";
+export { returnTerminal } from "./return-browser.ts";
 
 export type Outcome = Mode | "busy" | "failed";
 
@@ -32,6 +29,7 @@ export function pairPhone(
   signal?: AbortSignal,
   attach?: (channel: RTCDataChannel) => void,
   accepted?: () => void,
+  recovery = false,
 ): Promise<Outcome> {
   const { origin, href } = location;
   const invite = parseLink(href, origin);
@@ -97,7 +95,11 @@ export function pairPhone(
     }
     if (phase === "accepted" && msg?.t === "approved") {
       if (approved || !dc || dc.readyState !== "open") return fail();
-      send({ t: "confirmed", text: "Phone connected" });
+      send({
+        t: "confirmed",
+        text: "Phone connected",
+        ...(recovery && { recovery: true as const }),
+      });
       approved = msg.mode;
       key.fill(0);
       if (attach) {
@@ -205,6 +207,7 @@ export type TerminalEnd = "stopped" | "lost" | "closed" | "failed" | "busy";
 
 export type TerminalEvents = {
   accepted?(): void;
+  enrolled?(): void;
   text(message: string): void;
   binary(data: Uint8Array): void;
   close(reason: TerminalEnd): void;
@@ -217,7 +220,15 @@ export function connectTerminal(
   const controller = new AbortController();
   let sender: ReturnType<typeof terminalSender> | undefined;
   let ending: TerminalEnd | undefined;
+  let record: ReturnRecord | undefined;
+  let phone: string | undefined;
+  let mode: Mode | undefined;
+  let enrolling = false;
+  let lastPulse = 0;
+  let watch: ReturnType<typeof setInterval> | undefined;
   function end(reason: TerminalEnd) {
+    if (record && (reason === "stopped" || reason === "closed")) forget(record);
+    clearInterval(watch);
     ending ??= reason;
     sender?.clear();
     sender = undefined;
@@ -232,6 +243,57 @@ export function connectTerminal(
       dc.onmessage = ({ data }) => {
         if (!sender) return;
         try {
+          const control = readReturn(data);
+          if (control) {
+            if (!events.enrolled) return end("lost");
+            const live = () => !!sender && dc.readyState === "open";
+            function decline() {
+              if (live()) dc.send(returnFrame({ v: 1, t: "decline" }));
+            }
+            if (control.t === "enrol" && !enrolling) {
+              enrolling = true;
+              void prepareKey()
+                .then((key) => {
+                  if (!live()) return;
+                  phone = key;
+                  dc.send(returnFrame({ v: 1, t: "key", phone }));
+                })
+                .catch(decline);
+              return;
+            }
+            if (
+              control.t === "replace" &&
+              phone &&
+              control.record.phone === phone &&
+              control.record.generation === 1 &&
+              control.record.mode === mode
+            ) {
+              phone = undefined;
+              void save(control.record, live)
+                .then((receipt) => {
+                  if (!live()) return;
+                  record = control.record;
+                  dc.send(receipt);
+                  lastPulse = Date.now();
+                  watch = setInterval(() => {
+                    if (Date.now() - lastPulse >= 15000) end("lost");
+                  }, 5000);
+                  events.enrolled?.();
+                })
+                .catch(decline);
+              return;
+            }
+            if (control.t === "pulse" && record) {
+              lastPulse = Date.now();
+              void loadKey(record.phone).catch(() => end("lost"));
+              dc.send(returnFrame({ v: 1, t: "alive", nonce: control.nonce }));
+              return;
+            }
+            return end("lost");
+          }
+          const terminal = typeof data === "string" ? parseAgentMessage(data) : undefined;
+          if (terminal?.t === "grant") mode = terminal.mode;
+          if (terminal?.t === "exit" && record) forget(record);
           if (readCheck(data)?.t === "stopped") return end("stopped");
           if (
             typeof data === "string" &&
@@ -247,7 +309,9 @@ export function connectTerminal(
       };
     },
     () => events.accepted?.(),
+    !!events.enrolled,
   ).then((result) => {
+    clearInterval(watch);
     sender?.clear();
     sender = undefined;
     ending ??= result === "busy" || result === "failed" ? result : "lost";

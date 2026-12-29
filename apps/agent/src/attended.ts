@@ -51,7 +51,6 @@ export function attended(
   let pulse: string | undefined;
   let ended = false;
   const done = Promise.withResolvers<void>();
-  let session: ReturnType<typeof startSession> | undefined;
 
   function stop() {
     if (phase === "ended") return;
@@ -212,7 +211,7 @@ export function attended(
     if (msg || phase === "rotating" || phase === "waiting") return stop();
     session?.receive(data);
   }
-  session = startSession(
+  const session = startSession(
     {
       send(frame) {
         if (!(frame instanceof Uint8Array)) {
