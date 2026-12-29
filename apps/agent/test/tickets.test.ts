@@ -27,43 +27,70 @@ function proof(
 }
 
 it("binds a single winner to the session, key, challenge, origin and cursor", () => {
-  const chain = tickets(origin, publicKey);
+  const chain = tickets(origin, publicKey, vi.fn());
   const token = chain.current!;
   expect(chain.challenge(token, 4)).toBeUndefined();
   chain.disconnect();
-  const foreign = tickets(origin, publicKey);
+  const foreign = tickets(origin, publicKey, vi.fn());
   foreign.disconnect();
   expect(foreign.challenge(token, 4)).toBeUndefined();
+  foreign.revoke();
   const a = chain.challenge(token, 4)!;
   const b = chain.challenge(token, 4)!;
-  expect(a.consume(proof(a.nonce, token, 4, other))).toBeUndefined();
-  expect(a.consume(proof(a.nonce, token, 4, key, origin + "1"))).toBeUndefined();
-  expect(a.consume(proof(a.nonce, token, null))).toBeUndefined();
-  expect(a.consume(proof(b.nonce, token, 4))).toBeUndefined();
-  const rotated = a.consume(proof(a.nonce, token, 4))!;
+  expect(a.prove(proof(a.nonce, token, 4, other))).toBeUndefined();
+  expect(a.prove(proof(a.nonce, token, 4, key, origin + "1"))).toBeUndefined();
+  expect(a.prove(proof(a.nonce, token, null))).toBeUndefined();
+  expect(a.prove(proof(b.nonce, token, 4))).toBeUndefined();
+  const competing = b.prove(proof(b.nonce, token, 4))!;
+  const rotate = a.prove(proof(a.nonce, token, 4))!;
+  const rotated = rotate()!;
+  expect(rotate()).toBeUndefined();
+  expect(competing()).toBeUndefined();
   expect(!!rotated && rotated !== token).toBe(true);
   chain.disconnect();
-  expect(b.consume(proof(b.nonce, token, 4))).toBeUndefined();
+  expect(b.prove(proof(b.nonce, token, 4))).toBeUndefined();
   expect(chain.challenge(token, 4)).toBeUndefined();
   const next = chain.challenge(rotated, null)!;
   chain.revoke();
-  expect(next.consume(proof(next.nonce, rotated, null))).toBeUndefined();
+  expect(next.prove(proof(next.nonce, rotated, null))).toBeUndefined();
   expect(chain.challenge(rotated, null)).toBeUndefined();
 });
 
 it("checks the 60 second limit at proof time even when the timer is late", () => {
   vi.useFakeTimers();
   try {
-    const chain = tickets(origin, publicKey);
+    const chain = tickets(origin, publicKey, vi.fn());
     const token = chain.current!;
     chain.disconnect();
     vi.advanceTimersByTime(59_999);
     chain.disconnect();
     const request = chain.challenge(token, 0)!;
     const signed = proof(request.nonce, token, 0);
+    const rotate = request.prove(signed)!;
     vi.advanceTimersByTime(1);
-    expect(request.consume(signed)).toBeUndefined();
+    expect(request.prove(signed)).toBeUndefined();
+    expect(rotate()).toBeUndefined();
     expect(chain.challenge(token, 0)).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps the first deadline on a rotated ticket if replay disconnects", () => {
+  vi.useFakeTimers();
+  try {
+    const chain = tickets(origin, publicKey, vi.fn());
+    const ticket = chain.current!;
+    chain.disconnect();
+    vi.advanceTimersByTime(40_000);
+    const request = chain.challenge(ticket, null)!;
+    const rotate = request.prove(proof(request.nonce, ticket, null))!;
+    const rotated = rotate()!;
+    chain.disconnect();
+    vi.advanceTimersByTime(19_999);
+    expect(chain.challenge(rotated, null)).toBeDefined();
+    vi.advanceTimersByTime(1);
+    expect(chain.challenge(rotated, null)).toBeUndefined();
   } finally {
     vi.useRealTimers();
   }
