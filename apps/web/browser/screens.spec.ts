@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { shownCode, test } from "./mac.js";
-import { rows, scene, status } from "./setup.js";
+import { paste, rows, scene, status } from "./setup.js";
 
 test.use({ site: "page" });
 test.skip(
@@ -101,6 +101,32 @@ for (const width of [1280, 390]) {
       await fits(second, width);
     });
 
+    test("says a paste was too big and keeps typing", async ({ page, pair }) => {
+      const { link, shells } = await pair({ mode: "type" }, page);
+      await page.goto(link);
+      await expect(rows(page)).toContainText("ready>");
+      let written = "";
+      const { write } = shells[0]!;
+      shells[0]!.write = (data) => {
+        written += new TextDecoder().decode(data);
+        write(data);
+      };
+      const refused = "That paste was too big, so nothing was sent.";
+      await paste(page, "x".repeat(3_000_000));
+      await reads(page, refused);
+      await expect(status(page)).toHaveText(refused);
+      await expect(page.locator(".xterm-helper-textarea")).toBeFocused();
+      await shows(page, "typing");
+      await fits(page, width);
+      await page.keyboard.type("echo $((6*7))");
+      await page.keyboard.press("Enter");
+      await expect(rows(page)).toContainText("42");
+      expect(written).toBe("echo $((6*7))\r");
+      await expect(page.locator("#note")).toBeHidden();
+      await expect(status(page)).not.toHaveText(refused);
+      await expect(page.locator(".xterm-helper-textarea")).toBeFocused();
+    });
+
     test("clears the terminal when the Mac revokes", async ({ page, pair }) => {
       const mac = await pair({ mode: "type" }, page);
       await page.goto(mac.link);
@@ -136,6 +162,22 @@ test("shows reaching only when it takes a while", async ({ page, pair }) => {
   await shows(page, "reaching");
   await reads(page, "Next, four digits appear here.");
   await expect(page.locator("#card")).toBeHidden();
+});
+
+test("sends a paste of 1,000,000 bytes whole", async ({ page, pair }) => {
+  const { link, shells } = await pair({ mode: "type" }, page);
+  await page.goto(link);
+  await expect(rows(page)).toContainText("ready>");
+  let written = "";
+  shells[0]!.write = (data) => (written += new TextDecoder().decode(data));
+  const text = Array.from({ length: 125_000 }, (_, i) => `${i}`.padStart(8, "0")).join(
+    "",
+  );
+  await paste(page, text);
+  await expect.poll(() => written.length).toBeGreaterThanOrEqual(text.length);
+  expect(written.replace(/^\u001b\[200~|\u001b\[201~$/g, "") === text).toBe(true);
+  await expect(page.locator("#note")).toBeHidden();
+  await shows(page, "typing");
 });
 
 test("disconnects from the page and keeps the last screen", async ({ page, pair }) => {

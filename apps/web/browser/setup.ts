@@ -38,3 +38,14 @@ export async function join(page: Page, agent: FakeAgent, origin: string): Promis
   await expect(scene(page)).toHaveAttribute("data-scene", "waiting");
   await expect.poll(() => agent.of("hello").length).toBe(1);
 }
+
+export const paste = (page: Page, text: string) =>
+  page.evaluate((value) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", value);
+    const event = new ClipboardEvent("paste", { clipboardData: data, bubbles: true });
+    if (!event.clipboardData?.getData("text/plain")) {
+      Object.defineProperty(event, "clipboardData", { value: data });
+    }
+    document.querySelector(".xterm-helper-textarea")!.dispatchEvent(event);
+  }, text);
