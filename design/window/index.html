@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-screen="start">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>One lit window · Termlatch</title>
+    <link rel="stylesheet" href="../shared/base.css" />
+    <link rel="stylesheet" href="window.css" />
+  </head>
+  <body>
+    <main class="app">
+      <div class="scene" aria-hidden="true">
+        <img class="night" src="night.webp" alt="" />
+        <img class="day" src="day.webp" alt="" />
+        <img class="dark-pane night" src="night-off.webp" alt="" />
+        <img class="dark-pane day" src="day-off.webp" alt="" />
+        <svg class="blind" viewBox="0 0 1600 1022"></svg>
+      </div>
+
+      <section class="start" data-on="start">
+        <header>
+          <b>Termlatch</b>
+          <button type="button" data-do="theme" data-theme-name>Light</button>
+        </header>
+        <div class="opening">
+          <h1>You left your Mac on.</h1>
+          <p>
+            Good. Run one command there, say yes once, and use its terminal from here.
+          </p>
+          <button type="button" class="command" data-do="copy">
+            <code>termlatch</code><span class="copy">Copy</span>
+          </button>
+        </div>
+        <dl class="places">
+          <div>
+            <dt>At your Mac</dt>
+            <dd>Run the command. It prints a code to scan and a link.</dd>
+          </div>
+          <div>
+            <dt>On the other screen</dt>
+            <dd>Scan the code or open the link. It works once, for five minutes.</dd>
+          </div>
+          <div>
+            <dt>Back at your Mac</dt>
+            <dd>
+              Choose typing or looking only. If you just press Enter, the answer is no.
+            </dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="wait" data-on="wait">
+        <div>
+          <h1>Now say yes on your Mac.</h1>
+          <p>
+            Your Mac is asking about <b>iPhone, Safari</b>. This page opens as soon as you
+            answer.
+          </p>
+          <div class="mac">
+            <p>Your Mac is showing</p>
+            <div>iPhone, Safari wants a new shell here.</div>
+            <div class="answers">
+              <button type="button" data-do="live"><kbd>t</kbd> let it type</button>
+              <button type="button" data-do="look"><kbd>v</kbd> look only</button>
+              <button type="button" data-do="deny"><kbd>Enter</kbd> no</button>
+            </div>
+          </div>
+          <p class="left">
+            <span><b data-bind="wait-left">4:41</b> before the link stops working</span>
+            <button type="button" class="plain" data-do="start">Cancel</button>
+          </p>
+        </div>
+      </section>
+
+      <section class="work" data-on="live look lost">
+        <div class="sill">
+          <div class="mood">
+            <strong data-on="live">Typing</strong>
+            <strong data-on="look">Looking only</strong>
+            <strong data-on="lost">Lost</strong>
+            <span data-on="live">Sent to your Mac</span>
+            <span data-on="look">Nothing is sent</span>
+            <span data-on="lost">Nothing is sent</span>
+          </div>
+          <div class="modes" data-on="live look">
+            <div data-unasked>
+              <button type="button" data-do="live" data-mode="live">Type</button>
+              <button type="button" data-do="look" data-mode="look">Look only</button>
+              <button type="button" class="quit" data-do="ask">Disconnect</button>
+            </div>
+            <div data-asked hidden>
+              <p>You need a new link to come back.</p>
+              <button type="button" class="sure" data-do="leave">Disconnect</button>
+              <button type="button" data-do="stay">Stay</button>
+            </div>
+          </div>
+        </div>
+        <div class="pane">
+          <div class="term"></div>
+          <div class="keys" data-on="live">
+            <button type="button" data-key="Escape">Esc</button>
+            <button type="button" data-key="Tab">Tab</button>
+            <button type="button" data-key="Control" aria-pressed="false">Ctrl</button>
+            <button type="button" data-key="ArrowLeft" aria-label="Left">←</button>
+            <button type="button" data-key="ArrowDown" aria-label="Down">↓</button>
+            <button type="button" data-key="ArrowUp" aria-label="Up">↑</button>
+            <button type="button" data-key="ArrowRight" aria-label="Right">→</button>
+          </div>
+          <div class="gone" data-on="lost">
+            <div>
+              <h2>The connection dropped.</h2>
+              <p>
+                The shell is still running on your Mac. You can get back in for
+                <b><span data-bind="lost-left">48</span> seconds</b>. After that you need
+                a new link.
+              </p>
+            </div>
+            <button type="button" class="sure" data-do="retry">
+              <span class="idle">Reconnect</span><span class="busy">Reconnecting…</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="ended" data-on="ended">
+        <h1>Lights out.</h1>
+        <p>
+          You are disconnected. To come back, run <code>termlatch</code> on your Mac
+          again.
+        </p>
+        <button type="button" class="sure" data-do="start">Back to start</button>
+      </section>
+
+      <button
+        type="button"
+        class="pull"
+        role="slider"
+        aria-label="Blind: up to type, halfway to look, down to disconnect"
+        aria-orientation="vertical"
+        aria-valuemin="0"
+        aria-valuemax="2"
+        data-on="live look"
+      ></button>
+    </main>
+    <script type="module" src="window.js"></script>
+  </body>
+</html>
