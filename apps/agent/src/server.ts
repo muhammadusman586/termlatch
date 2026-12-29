@@ -11,8 +11,10 @@ import {
 import { invitation, lifetime } from "./invitation.ts";
 import { loadPage } from "./page.ts";
 import { startSession, type Channel } from "./session.ts";
-import { tickets, reconnectWindow } from "./tickets.ts";
+import { tickets } from "./tickets.ts";
 import { startShell } from "./shell.ts";
+
+type TicketChain = ReturnType<typeof tickets>;
 
 function allowed(req: IncomingMessage, host: string, upgrade: boolean) {
   const { host: hosts, origin: origins } = req.headersDistinct;
@@ -47,13 +49,11 @@ export async function serve(
   let owner: WebSocket | undefined;
   let session: ReturnType<typeof startSession> | undefined;
   let stopped = false;
-  let chain: ReturnType<typeof tickets> | undefined;
-  let timeout: ReturnType<typeof setTimeout> | undefined;
+  let chain: TicketChain | undefined;
 
   function revoke() {
     chain?.revoke();
     chain = undefined;
-    clearTimeout(timeout);
   }
 
   function stop() {
@@ -79,7 +79,10 @@ export async function serve(
 
   const channel: Channel = {
     send(frame) {
-      if (owner) send(owner, frame);
+      if (owner?.readyState !== WebSocket.OPEN) return;
+      if (chain?.expired) return stop();
+      send(owner, frame);
+      if (!(frame instanceof Uint8Array) && frame.t === "grant") chain?.complete();
     },
     close() {
       revoke();
@@ -104,14 +107,11 @@ export async function serve(
 
   function connect(ws: WebSocket) {
     const deadline = setTimeout(() => ws.terminate(), 5000);
-    let attempt:
-      | { seq: number | null; consume: (signature: string) => string | undefined }
-      | undefined;
+    let attempt: ReturnType<TicketChain["challenge"]>;
     function claim() {
       owner = ws;
       clearTimeout(deadline);
       clearTimeout(expiry);
-      clearTimeout(timeout);
       for (const other of sockets.clients) if (other !== ws) other.terminate();
     }
 
@@ -122,7 +122,7 @@ export async function serve(
       if (!session) {
         if (message?.t !== "hello") return ws.terminate();
         const candidate = message.resumeKey
-          ? tickets(`http://${host}`, message.resumeKey)
+          ? tickets(`http://${host}`, message.resumeKey, stop)
           : undefined;
         if (!invite.consume(frame)) return ws.terminate();
         chain = candidate;
@@ -134,21 +134,23 @@ export async function serve(
         if (message?.t !== "resume") return ws.terminate();
         const challenge = chain?.challenge(message.ticket, message.seq);
         if (!challenge) return ws.terminate();
-        attempt = { seq: message.seq, consume: challenge.consume };
+        attempt = challenge;
         send(ws, { t: "challenge", nonce: challenge.nonce });
         return;
       }
-      const { seq, consume } = attempt;
+      const { seq, prove } = attempt;
       attempt = undefined;
-      if (message?.t !== "proof" || (seq !== null && !session.canResume(seq)))
-        return ws.terminate();
-      const ticket = consume(message.signature);
-      if (!ticket) return ws.terminate();
+      if (message?.t !== "proof") return ws.terminate();
+      const rotate = prove(message.signature);
+      if (!rotate) return ws.terminate();
       if (!session.canResume(seq)) {
+        if (seq !== null) return ws.terminate();
         send(ws, { t: "reload-off" });
         ws.close();
         return;
       }
+      const ticket = rotate();
+      if (!ticket) return ws.terminate();
       claim();
       channel.send({ t: "ticket", ticket });
       if (!session.resume(seq)) stop();
@@ -161,9 +163,9 @@ export async function serve(
       if (!chain || !session?.detach()) return stop();
       owner = undefined;
       chain.disconnect();
-      timeout = setTimeout(stop, reconnectWindow);
     });
     ws.on("message", (raw, binary) => {
+      if (chain?.expired) return stop();
       if (stopped || !Buffer.isBuffer(raw)) return ws.terminate();
       const frame = binary ? raw : raw.toString("utf8");
       try {

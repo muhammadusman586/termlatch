@@ -106,6 +106,7 @@ export function startSession(
       if (through !== replay.through) return pump();
       replay = undefined;
       grant(mode);
+      if (stopped) return;
       for (const frame of tail) record(frame);
       tail.length = 0;
     }
