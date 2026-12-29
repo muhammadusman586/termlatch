@@ -49,6 +49,7 @@ export function iceSdp(
     if (!parsed || Number(parsed[3]) > 0x7fffffff || Number(parsed[5]) > 65535) return;
     const [, foundation, protocol, priority, address, port, type] = parsed;
     if (!hosted) {
+      if (protocol!.toLowerCase() === "tcp" && source !== "answer") continue;
       if (address !== "127.0.0.1") {
         if (source === "answer") return;
         continue;

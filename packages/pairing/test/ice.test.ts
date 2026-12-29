@@ -18,6 +18,15 @@ it("keeps only loopback in local offers and refuses other addresses in local ans
   expect(iceSdp(local + external, false, "answer")).toBeUndefined();
 });
 
+it("keeps UDP alongside a TCP active host on loopback except in strict answers", () => {
+  const tcp = "a=candidate:1 1 TCP 1518280447 127.0.0.1 9 typ host tcptype active\r\n";
+  for (const mixed of [tcp + local, local + tcp]) {
+    expect(iceSdp(mixed, false, "local")).toBe(local);
+    expect(iceSdp(mixed, false, "offer")).toBe(local);
+    expect(iceSdp(mixed, false, "answer")).toBeUndefined();
+  }
+});
+
 it("removes private address metadata, mDNS and TCP before sending hosted SDP", () => {
   const raw =
     "o=- 1 2 IN IP4 192.168.1.2\r\nc=IN IP4 192.168.1.2\r\n" +
