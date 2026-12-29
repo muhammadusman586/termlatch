@@ -1,15 +1,11 @@
-import { connectTerminal } from "@termlatch/pairing/browser";
+import {
+  connectTerminal,
+  type TerminalEnd,
+  type TerminalEvents,
+} from "@termlatch/pairing/browser";
 import type { Transport } from "./transport.js";
 
-export type PairingEnd = "stopped" | "lost" | "failed" | "busy";
-
-export type PairingEvents = {
-  code(code: string): void;
-  accepted(): void;
-  text(message: string): void;
-  binary(data: Uint8Array): void;
-  close(end: PairingEnd): void;
-};
+export type PairingEvents = Required<TerminalEvents> & { code(code: string): void };
 
 export type ConnectPairing = (events: PairingEvents) => Transport;
 
@@ -33,27 +29,17 @@ export function webRtc(): ConnectPairing {
 }
 
 function open(tell: Tell): Transport {
+  const close = (end: TerminalEnd) => tell((events) => events.close(end));
   try {
-    const events = {
+    return connectTerminal((code) => tell((events) => events.code(code)), {
       accepted: () => tell((events) => events.accepted()),
-      text: (message: string) => tell((events) => events.text(message)),
-      binary: (data: Uint8Array) => tell((events) => events.binary(data)),
-      close: () => {},
-    };
-    const { send, close, done } = connectTerminal(
-      (code) => tell((events) => events.code(code)),
-      events,
-    );
-    void done.then((outcome) => tell((events) => events.close(ending(outcome))));
-    return { send, close };
+      text: (message) => tell((events) => events.text(message)),
+      binary: (data) => tell((events) => events.binary(data)),
+      close,
+    });
   } catch {
     history.replaceState(null, "", "/");
-    tell((events) => events.close("failed"));
+    close("failed");
     return { send: () => {}, close: () => {} };
   }
-}
-
-function ending(outcome: string): PairingEnd {
-  if (outcome === "stopped" || outcome === "failed" || outcome === "busy") return outcome;
-  return "lost";
 }
