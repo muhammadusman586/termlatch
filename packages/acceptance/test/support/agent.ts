@@ -178,7 +178,8 @@ export function listeners(pids: number[]): string[] {
       .split("\n")
       .filter((line) => line[0] === "n" || line[0] === "P")
       .map((line) => line.slice(1));
-  } catch {
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") throw error;
     return [];
   }
 }

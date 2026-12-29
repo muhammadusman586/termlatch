@@ -38,7 +38,8 @@ function tcpListeners(port: number): string[] {
       .split("\n")
       .filter((line) => line.startsWith("n"))
       .map((line) => line.slice(1));
-  } catch {
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") throw error;
     return [];
   }
 }
