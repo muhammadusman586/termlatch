@@ -3,11 +3,13 @@ import "@xterm/xterm/css/xterm.css";
 import "./style.css";
 import { createCord, type PortName } from "./cord.js";
 import { describe, type PageState, type Scene } from "./describe.js";
+import { createKeyRow } from "./key-row.js";
 import { narrow } from "./media.js";
 import { Pairing } from "./pairing.js";
 import { expireKeys, RECOVERY_MS, savedTerminal, StoredRecovery } from "./recovery.js";
 import { Session, type Refusal } from "./session.js";
 import { createTerminal, loadFonts, type TerminalView, type Use } from "./terminal.js";
+import { followViewport } from "./viewport.js";
 
 const RESIZE_DELAY_MS = 100;
 const CONNECTING_DELAY_MS = 300;
@@ -64,6 +66,13 @@ const cord = createCord({
   grab: get("grab"),
   ports: { wait: get("port-wait"), look: get("port-look"), type: get("port-type") },
   onDrop: (port) => (port ? plug(port) : ask(true)),
+});
+
+const keys = createKeyRow({
+  row: get("keys"),
+  terminal: container,
+  press: (key, again) => terminal?.press(key, again) ?? false,
+  toggleControl: () => terminal?.toggleControl(),
 });
 
 let state: PageState = { name: "connecting" };
@@ -147,6 +156,7 @@ function show(): void {
 
   hideNote();
   ask(false);
+  keys.show(use === "type");
   if (returning) {
     note.textContent = spoken();
     note.hidden = false;
@@ -162,6 +172,7 @@ function ask(on: boolean): void {
   root.toggleAttribute("data-asking", on);
   askButton.hidden = on;
   get("asked").hidden = !on;
+  keys.enable(!on);
   mood.textContent = on && !narrow.matches ? "This stops the shell" : word;
   if (!on) return;
   status.textContent = "Disconnect? This stops the shell.";
@@ -236,9 +247,13 @@ function openTerminal(): void {
 
 function freshTerminal(): TerminalView {
   terminal?.dispose();
-  const view = createTerminal(container, (data) => {
-    if (terminal === view) session?.type(data);
-  });
+  const view = createTerminal(
+    container,
+    (data) => {
+      if (terminal === view) session?.type(data);
+    },
+    keys.control,
+  );
   terminal = view;
   if (state.name === "returning" && root.dataset.scene === "returning") {
     view.use("wait");
@@ -271,7 +286,10 @@ function start(link: Link | StoredRecovery): void {
     screen: freshTerminal(),
     onState: change,
     onGap: () => {},
-    onRefused: (refusal: Refusal) => tell(refusals[refusal]),
+    onRefused: (refusal: Refusal) => {
+      keys.release();
+      tell(refusals[refusal]);
+    },
   };
   if (!saved && link.kind === "pairing") {
     session = new Pairing({ ...options, connect: link.connect });
@@ -373,6 +391,7 @@ addEventListener("hashchange", () => {
   if (link) start(link);
 });
 
+followViewport(root);
 const first = firstLink ?? savedTerminal();
 if (first) start(first);
 else {
