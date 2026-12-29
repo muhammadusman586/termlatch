@@ -8,6 +8,8 @@ const onMac = (device: (typeof devices)[string]) => ({
   ),
 });
 
+const phones = "keys.spec.ts";
+
 export default defineConfig({
   testDir: "browser",
   outputDir: "node_modules/.cache/playwright",
@@ -15,8 +17,10 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 15_000 },
   projects: [
-    { name: "chromium", use: onMac(devices["Desktop Chrome"]!) },
-    { name: "firefox", use: onMac(devices["Desktop Firefox"]!) },
-    { name: "webkit", use: onMac(devices["Desktop Safari"]!) },
+    { name: "chromium", use: onMac(devices["Desktop Chrome"]!), testIgnore: phones },
+    { name: "firefox", use: onMac(devices["Desktop Firefox"]!), testIgnore: phones },
+    { name: "webkit", use: onMac(devices["Desktop Safari"]!), testIgnore: phones },
+    { name: "phone-chromium", use: devices["Pixel 7"]!, testMatch: phones },
+    { name: "phone-webkit", use: devices["iPhone 15"]!, testMatch: phones },
   ],
 });
