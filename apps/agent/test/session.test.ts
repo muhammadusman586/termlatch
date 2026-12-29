@@ -143,3 +143,43 @@ it.runIf(process.platform === "darwin")(
     }
   },
 );
+
+it("advances grants in order without resetting size or outstanding output", () => {
+  const s = setup();
+  s.send("resize", { cols: 110, rows: 32 });
+  for (let i = 0; i < 16; i++) s.output(Buffer.alloc(MAX_FRAME_BYTES));
+  s.grant("type");
+  expect(s.frames.at(-1)).toEqual({
+    t: "grant",
+    epoch: s.epoch + 1,
+    mode: "type",
+    seq: 17,
+    cols: 110,
+    rows: 32,
+  });
+  s.receive(encodeInput(s.epoch, Buffer.of(65)));
+  s.send("ack", { seq: 17 });
+  expect(s.shell.write).not.toHaveBeenCalled();
+  expect(s.shell.resume).not.toHaveBeenCalled();
+  s.receive(encodeInput(s.epoch + 1, Buffer.of(66)));
+  expect(s.shell.write).toHaveBeenCalledOnce();
+  s.send("ack", { epoch: s.epoch + 1, seq: 17 });
+  expect(s.shell.resume).toHaveBeenCalledOnce();
+});
+
+it("cuts off both directions with a full window before any ack", () => {
+  const s = setup();
+  for (let i = 0; i < 16; i++) s.output(Buffer.alloc(MAX_FRAME_BYTES));
+  expect(s.shell.pause).toHaveBeenCalledOnce();
+  s.stop();
+  s.receive(encodeInput(s.epoch, Buffer.of(1)));
+  s.send("ack", { seq: 16 });
+  s.send("resize", { cols: 90, rows: 32 });
+  s.output(Buffer.of(1));
+  s.grant("type");
+  expect(s.frames).toHaveLength(17);
+  expect(s.shell.write).not.toHaveBeenCalled();
+  expect(s.shell.resume).not.toHaveBeenCalled();
+  expect(s.shell.resize).not.toHaveBeenCalled();
+  expect(s.shell.stop).toHaveBeenCalledOnce();
+});
