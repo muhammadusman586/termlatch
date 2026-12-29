@@ -70,12 +70,20 @@ export function returnPeer(
   function connected() {
     return valid() && pc?.state() === "connected" && !!dc?.isOpen();
   }
-  function close() {
+  function close(final = false) {
     if (phase === "closed") return;
+    const notify = final && ["owner", "terminal", "live"].includes(phase) && dc?.isOpen();
     phase = "closed";
     controller.abort();
     key.fill(0);
     ws.close();
+    if (notify) {
+      try {
+        dc?.sendMessage(JSON.stringify({ t: "stopped" }));
+      } catch {
+        dc?.close();
+      }
+    }
     dc?.close();
     pc?.close();
   }
@@ -196,6 +204,7 @@ export function returnPeer(
   async function handle(raw: string) {
     if (!valid()) return fail();
     const msg = parseSignal(raw);
+    if (!msg || JSON.stringify(msg) !== raw) return fail();
     if (phase === "register" && msg?.t === "registered") {
       phase = "waiting";
       return;

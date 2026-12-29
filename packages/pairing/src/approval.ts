@@ -28,7 +28,9 @@ const modeQuestion = [
   "Answer (view or type): ",
 ];
 
-export const readPrompt: Prompt = async (step, signal) => {
+export const readPrompt: Prompt = (step, signal) => ask(step, signal);
+export const readReturnPrompt: Prompt = (_, signal) => ask("return", signal);
+async function ask(step: "code" | "mode" | "return", signal: AbortSignal) {
   if (!stdin.isTTY || !stdout.isTTY || signal.aborted) return "";
   return new Promise<string | undefined>((resolve) => {
     const raw = stdin.isRaw;
@@ -59,7 +61,7 @@ export const readPrompt: Prompt = async (step, signal) => {
         } else {
           if (input.length >= 64) return abort();
           input += char;
-          stdout.write(char);
+          stdout.write(step === "return" ? "*" : char);
         }
       }
     }
@@ -68,10 +70,14 @@ export const readPrompt: Prompt = async (step, signal) => {
     signal.addEventListener("abort", abort, { once: true });
     stdin.once("end", abort);
     stdin.on("data", data);
-    stdout.write((step === "code" ? codeQuestion : modeQuestion).join("\n"));
+    stdout.write(
+      step === "return"
+        ? "Type the fresh four digits on your phone. One try. Code: "
+        : (step === "code" ? codeQuestion : modeQuestion).join("\n"),
+    );
     stdin.resume();
   });
-};
+}
 
 export type Refusal = "wrong-code" | "denied" | "timeout" | "phone-left" | "stopped";
 

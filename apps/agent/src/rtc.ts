@@ -1,4 +1,9 @@
-import { readPrompt, startMac, type Prompt } from "@termlatch/pairing/mac";
+import {
+  readPrompt,
+  readReturnPrompt,
+  startMac,
+  type Prompt,
+} from "@termlatch/pairing/mac";
 import { attended } from "./attended.ts";
 import { connected, endings } from "./messages.ts";
 import { agentMessageSchema, type Mode } from "@termlatch/protocol";
@@ -12,7 +17,7 @@ export function startRtcTerminal(
   prompt?: Prompt,
   open = startShell,
   onConnected?: (mode: Mode) => void,
-  phoneReturn?: { notice(text: string): void },
+  phoneReturn?: { notice(text: string): void; prompt?: Prompt },
 ) {
   let ended = false;
   let phone: ReturnType<typeof attended> | undefined;
@@ -25,12 +30,14 @@ export function startRtcTerminal(
         mode,
         channel,
         open,
-        prompt ?? readPrompt,
+        phoneReturn.prompt ?? prompt ?? readReturnPrompt,
         phoneReturn.notice,
       );
       if (!channel.signal.aborted) onConnected?.(mode);
       return phone.receive;
     }
+    if (phoneReturn)
+      phoneReturn.notice("Phone return unavailable · disconnect stops the shell");
     const active = startSession(
       {
         send(frame) {
@@ -105,7 +112,7 @@ if (import.meta.main) {
     startShell,
     (mode) => process.stdout.write(connected[mode].join("\n") + "\n"),
     process.argv[3] === "--phone-return"
-      ? { notice: (text) => process.stdout.write(text + "\n") }
+      ? { prompt: readReturnPrompt, notice: (text) => process.stdout.write(text + "\n") }
       : undefined,
   );
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;

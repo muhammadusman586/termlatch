@@ -5,6 +5,7 @@ import {
   parseAgentMessage,
   parseClientMessage,
   readReturn,
+  readCheck,
   returnFrame,
   type ReturnRecord,
 } from "@termlatch/protocol";
@@ -96,6 +97,11 @@ export function returnTerminal(
   }
   async function receive(data: unknown, channel: RTCDataChannel) {
     if (!live() || !record || channel.readyState !== "open") return fail();
+    if (
+      ["code", "replace", "saving", "replay", "writing", "active"].includes(phase) &&
+      readCheck(data)?.t === "stopped"
+    )
+      return end("stopped");
     const msg = readReturn(data);
     if (phase === "code" && msg?.t === "return-code") {
       phase = "replace";
@@ -233,12 +239,13 @@ export function returnTerminal(
     async function handle(socket: WebSocket, data: unknown) {
       if (!live() || socket !== ws) return;
       const msg = parseSignal(data);
+      if (!msg || JSON.stringify(msg) !== data) return fail();
       if (phase === "joining") {
         if (msg?.t === "busy") return end("busy");
         if (msg?.t === "early" && attempts < 4) {
           ws = undefined;
           socket.close();
-          retry = setTimeout(join, 500 * 2 ** attempts + Math.random() * 500);
+          retry = setTimeout(join, 1000 * 2 ** attempts + Math.random() * 500);
           return;
         }
         if (msg?.t !== "challenge") return fail();
@@ -322,7 +329,11 @@ export function returnTerminal(
     done: done.promise,
     close() {
       if (phase === "active" && dc?.readyState === "open") {
-        dc.send(JSON.stringify({ t: "leave", epoch }));
+        try {
+          dc.send(JSON.stringify({ t: "leave", epoch }));
+        } catch {
+          return end("lost");
+        }
         end("closed");
       } else end("failed");
     },

@@ -60,7 +60,7 @@ export function attended(
     expected = "";
     clearTimeout(timer);
     clearInterval(heartbeat);
-    peer?.close();
+    peer?.close(true);
     peer = undefined;
     initial.close();
     done.resolve(session?.stop());
@@ -198,6 +198,11 @@ export function attended(
       void enrol(msg.phone).catch(ordinary);
       return;
     }
+    if (
+      phase === "ordinary" &&
+      (msg?.t === "key" || msg?.t === "decline" || msg?.t === "saved")
+    )
+      return;
     if (msg?.t === "decline") return ordinary();
     if (phase === "active" && msg?.t === "alive" && pulse === msg.nonce) {
       pulse = undefined;

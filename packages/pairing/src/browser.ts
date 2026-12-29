@@ -228,6 +228,7 @@ export function connectTerminal(
   let lastPulse = 0;
   let watch: ReturnType<typeof setInterval> | undefined;
   function end(reason: TerminalEnd) {
+    if (ending) return;
     if (
       reason === "closed" &&
       epoch &&

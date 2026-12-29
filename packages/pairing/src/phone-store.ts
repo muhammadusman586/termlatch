@@ -61,6 +61,8 @@ export async function loadKey(phone: string) {
 export function forget(record: ReturnRecord) {
   try {
     if (savedPhone()?.ticket === record.ticket) sessionStorage.removeItem(slot);
+  } catch {
+    return;
   } finally {
     void keys(record.phone, "delete").catch(() => {});
   }

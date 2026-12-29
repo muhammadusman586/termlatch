@@ -18,6 +18,7 @@ export { returnPeer } from "./return-mac.ts";
 export { signingKey, verifier, rotate, digest } from "./transcript.ts";
 export { nonce } from "./wire.ts";
 export { readPrompt, type Prompt };
+export { readReturnPrompt } from "./approval.ts";
 export type MacEnd = Refusal | "expired" | "revoked" | "disconnected" | "failed";
 
 type Frame = string | Uint8Array;
