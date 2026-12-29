@@ -14,7 +14,7 @@ The command prints a private link in the launching terminal and asks macOS to op
 - Enter `type` to allow typing and resizing. The new shell has your account's permissions.
 - Enter anything else, press Return or wait 60 seconds to deny.
 
-Press Ctrl+C in the launching terminal to disconnect. Closing the page ends the session. Access ends immediately. The agent hangs up the shell so it can end ordinary background and suspended jobs, then forces the shell to exit after 750 ms if needed. Jobs detached with `nohup` or `disown` can keep running. Custom signal handlers and shell settings can also let children survive. Start the command again for a new link.
+Press Ctrl+C in the launching terminal to disconnect. Access ends immediately. Disconnect in the page does the same. If the page closes or loses its connection, the shell waits 60 seconds for that page to come back, then stops. The agent hangs up the shell so it can end ordinary background and suspended jobs, then forces the shell to exit after 750 ms if needed. Jobs detached with `nohup` or `disown` can keep running. Custom signal handlers and shell settings can also let children survive. Start the command again for a new link.
 
 ## Tests
 
