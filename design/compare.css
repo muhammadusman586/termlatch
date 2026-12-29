@@ -1,0 +1,131 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+body {
+  background: #e4e5e7;
+  color: #17181a;
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+  padding: 40px 32px 80px;
+}
+header,
+nav,
+main {
+  max-width: 1280px;
+  margin: 0 auto;
+}
+h1 {
+  font-size: 30px;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+header p,
+article p {
+  max-width: 44em;
+  margin-top: 6px;
+}
+nav {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 24px;
+  padding: 14px 0;
+  margin-top: 14px;
+  background: #e4e5e7;
+}
+nav div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+button {
+  font: inherit;
+  color: inherit;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  cursor: pointer;
+}
+button:hover {
+  background: #d3d5d8;
+}
+[aria-pressed="true"],
+[aria-pressed="true"]:hover {
+  background: #17181a;
+  color: #fff;
+}
+:focus-visible {
+  outline: 3px solid #17181a;
+  outline-offset: 2px;
+}
+article {
+  padding: 28px 0 44px;
+}
+h2 {
+  font-size: 22px;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+h2 span {
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0;
+  background: #fff;
+  border-radius: 6px;
+  padding: 3px 10px;
+  margin-left: 10px;
+  display: inline-block;
+}
+.shots {
+  display: grid;
+  grid-template-columns: 1280fr 370fr;
+  gap: 20px;
+  margin-top: 18px;
+}
+.shots a {
+  color: inherit;
+}
+.shots img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+}
+.shots a:first-child img {
+  aspect-ratio: 1280 / 800;
+}
+.shots a:last-child img {
+  aspect-ratio: 390 / 844;
+}
+.shots span {
+  display: block;
+  margin-top: 8px;
+}
+
+@media (max-width: 700px) {
+  body {
+    padding: 24px 16px 60px;
+  }
+  nav {
+    position: static;
+  }
+  nav button {
+    padding: 0 11px;
+  }
+  .shots {
+    grid-template-columns: 1fr;
+  }
+  .shots a:last-child {
+    width: 74%;
+  }
+  h2 span {
+    margin: 4px 0 0;
+  }
+}

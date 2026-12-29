@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Termlatch: three directions</title>
+    <link rel="stylesheet" href="compare.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Three directions for Termlatch</h1>
+      <p>
+        Pick a screen and compare. Every picture opens the working version, where you can
+        type, switch modes and disconnect. The shell in it is a sample.
+      </p>
+    </header>
+    <nav aria-label="What to compare">
+      <div role="group" aria-label="Screen">
+        <button type="button" data-screen="live">Typing</button>
+        <button type="button" data-screen="look">Looking only</button>
+        <button type="button" data-screen="wait">Waiting</button>
+        <button type="button" data-screen="lost">Connection lost</button>
+        <button type="button" data-screen="start">Start page</button>
+      </div>
+      <div role="group" aria-label="Colours">
+        <button type="button" data-theme="best">Main look</button>
+        <button type="button" data-theme="dark">Dark</button>
+        <button type="button" data-theme="light">Light</button>
+      </div>
+    </nav>
+    <main>
+      <article data-name="window">
+        <h2>A. One lit window <span>Iris would pick this one</span></h2>
+        <p>
+          Your Mac is the one window still lit in a sleeping building. The blind is the
+          control: up to type, halfway to only look, down to disconnect.
+        </p>
+      </article>
+      <article data-name="cord">
+        <h2>B. The long cord</h2>
+        <p>
+          The connection is a coiled cord you can pick up. Plug it into Type or Look; pull
+          it out to disconnect.
+        </p>
+      </article>
+      <article data-name="cells">
+        <h2>C. Nothing but cells</h2>
+        <p>
+          Only the terminal and one line below it, all in the terminal’s own letters. A
+          solid pink line means your keys are live; a grey one means they are not.
+        </p>
+      </article>
+    </main>
+    <script type="module" src="compare.js"></script>
+  </body>
+</html>
