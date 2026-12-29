@@ -58,7 +58,7 @@ describe.each(browserNames)("%s: Disconnect and Look or Type", (name) => {
     "background jobs after $cause",
     ({ index }) => {
       it("are stopped, and the agent and its shell end", async () => {
-        const base = 31350 + index * 10;
+        const base = 40000 + Math.floor(Math.random() * 20000) * 4;
         const jobs = [`sleep ${base + 1}`, `sleep ${base + 2}`];
         const detached = `sleep ${base + 3}`;
         onTestFinished(() => {
