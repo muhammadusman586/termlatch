@@ -25,13 +25,12 @@ it.each([
     const output = vi.mocked(stdout.write);
     output.mockClear();
     const entry = readPrompt(step, new AbortController().signal);
-    expect(output.mock.calls).toEqual([
-      [
-        step === "code"
-          ? "Enter the four digits on your phone: "
-          : "Enter view or type (default deny): ",
-      ],
-    ]);
+    const question = output.mock.calls.map(([text]) => text).join("");
+    expect(
+      question.endsWith(step === "code" ? "Code: " : "Answer (view or type): "),
+    ).toBe(true);
+    expect(question).not.toMatch(/\d{4}/);
+    expect(question.split("\n").every((line) => line.length <= 80)).toBe(true);
     output.mockClear();
     stdin.emit("data", Buffer.from("\x7f" + typed));
     stdin.emit("data", Buffer.from("\b" + last + "x\x7f\r"));

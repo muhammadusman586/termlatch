@@ -7,6 +7,27 @@ export type Prompt = (
   signal: AbortSignal,
 ) => Promise<string | undefined>;
 
+const codeQuestion = [
+  "",
+  "A device opened the link.",
+  "Type the four digits on your phone, then press Return.",
+  "You get one try, within a minute.",
+  "No digits on your phone? Press Ctrl+C.",
+  "",
+  "Code: ",
+];
+
+const modeQuestion = [
+  "",
+  "The digits match. What may the phone do?",
+  "",
+  "  view   watch only",
+  "  type   run commands as you, on this Mac",
+  "",
+  "Anything else means no.",
+  "Answer (view or type): ",
+];
+
 export const readPrompt: Prompt = async (step, signal) => {
   if (!stdin.isTTY || !stdout.isTTY || signal.aborted) return "";
   return new Promise<string | undefined>((resolve) => {
@@ -47,11 +68,7 @@ export const readPrompt: Prompt = async (step, signal) => {
     signal.addEventListener("abort", abort, { once: true });
     stdin.once("end", abort);
     stdin.on("data", data);
-    stdout.write(
-      step === "code"
-        ? "Enter the four digits on your phone: "
-        : "Enter view or type (default deny): ",
-    );
+    stdout.write((step === "code" ? codeQuestion : modeQuestion).join("\n"));
     stdin.resume();
   });
 };

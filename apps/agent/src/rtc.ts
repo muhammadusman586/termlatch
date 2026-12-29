@@ -1,5 +1,6 @@
 import { startMac, type Prompt } from "@termlatch/pairing/mac";
-import { agentMessageSchema } from "@termlatch/protocol";
+import { connected, endings } from "./messages.ts";
+import { agentMessageSchema, type Mode } from "@termlatch/protocol";
 import { startSession } from "./session.ts";
 import { startShell } from "./shell.ts";
 
@@ -8,12 +9,15 @@ export function startRtcTerminal(
   showLink: (link: string) => void,
   prompt?: Prompt,
   open = startShell,
+  onConnected?: (mode: Mode) => void,
 ) {
+  let ended = false;
   let session: ReturnType<typeof startSession> | undefined;
   const mac = startMac(origin, showLink, prompt, (mode, channel) => {
     const active = startSession(
       {
         send(frame) {
+          if (!(frame instanceof Uint8Array) && frame.t === "exit") ended = true;
           channel.send(
             frame instanceof Uint8Array
               ? frame
@@ -27,13 +31,16 @@ export function startRtcTerminal(
     );
     session = active;
     if (channel.signal.aborted) active.stop();
-    else channel.signal.addEventListener("abort", active.stop, { once: true });
+    else {
+      channel.signal.addEventListener("abort", active.stop, { once: true });
+      onConnected?.(mode);
+    }
     return active.receive;
   });
   return {
     revoke: mac.stop,
     get ending() {
-      return mac.ending;
+      return ended ? ("ended" as const) : mac.ending;
     },
     viewOnly: () => session?.grant("view"),
     done: mac.done.then(async (mode) => {
@@ -47,13 +54,20 @@ if (import.meta.main) {
   const origin = process.argv[2];
   if (!origin || !process.stdin.isTTY || !process.stdout.isTTY)
     throw Error("Run in a terminal with an allowed signalling origin");
-  const agent = startRtcTerminal(origin, (link) => {
-    process.stdout.write(
-      `Press Ctrl+C here to revoke. Open within five minutes.\n${link}\n`,
-    );
-  });
+  const agent = startRtcTerminal(
+    origin,
+    (link) => {
+      process.stdout.write(
+        `Press Ctrl+C here to revoke. Open within five minutes.\n${link}\n`,
+      );
+    },
+    undefined,
+    startShell,
+    (mode) => process.stdout.write(connected[mode].join("\n") + "\n"),
+  );
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
   for (const signal of signals) process.on(signal, agent.revoke);
   await agent.done;
+  if (agent.ending) process.stdout.write(endings[agent.ending].join("\n") + "\n");
   for (const signal of signals) process.off(signal, agent.revoke);
 }
