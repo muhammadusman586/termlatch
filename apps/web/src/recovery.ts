@@ -7,9 +7,10 @@ const KEYS = "keys";
 const SAVED = "termlatch-terminal";
 const PREPARE_MS = 1000;
 const LOCK_MS = 3000;
+const DATABASE_MS = 5000;
 const curve = { name: "ECDSA", namedCurve: "P-256" };
 
-type Saved = { id: string; ticket?: string };
+type Saved = { id: string; ticket?: string; look?: boolean };
 type StoredKey = { id: string; key: CryptoKey; idle?: number };
 
 export interface Recovery {
@@ -67,15 +68,30 @@ async function change<T>(act: (keys: IDBObjectStore) => Promise<T>): Promise<T> 
   }
 }
 
-function lock(id: string): Promise<(() => void) | undefined> {
+function within<T>(work: Promise<T>, limit: number): Promise<T | undefined> {
   return new Promise((resolve) => {
-    navigator.locks
-      .request(
-        lockName(id),
-        { signal: AbortSignal.timeout(LOCK_MS) },
-        () => new Promise<void>((release) => resolve(release)),
-      )
-      .catch(() => resolve(undefined));
+    const timer = setTimeout(() => resolve(undefined), limit);
+    const settle = (result?: T) => {
+      clearTimeout(timer);
+      resolve(result);
+    };
+    work.then(settle, () => settle());
+  });
+}
+
+function lock(id: string): Promise<(() => void) | undefined> {
+  return new Promise((resolve, reject) => {
+    const waiting = new AbortController();
+    const timer = setTimeout(() => {
+      resolve(undefined);
+      waiting.abort();
+    }, LOCK_MS);
+    const hold = () => {
+      if (waiting.signal.aborted) return undefined;
+      clearTimeout(timer);
+      return new Promise<void>((release) => resolve(release));
+    };
+    navigator.locks.request(lockName(id), { signal: waiting.signal }, hold).catch(reject);
   });
 }
 
@@ -102,12 +118,14 @@ export class StoredRecovery implements Recovery {
   #key: CryptoKey | undefined;
   #release: (() => void) | undefined;
   #owned: boolean;
+  #look: boolean;
   #over = false;
 
   constructor(saved?: Saved) {
     this.#id = saved?.id ?? crypto.randomUUID();
     this.#ticket = saved?.ticket;
     this.#owned = saved === undefined;
+    this.#look = saved?.look === true;
   }
 
   get ticket(): string | undefined {
@@ -115,8 +133,7 @@ export class StoredRecovery implements Recovery {
   }
 
   async prepare(): Promise<string | undefined> {
-    const late = new Promise<undefined>((resolve) => setTimeout(resolve, PREPARE_MS));
-    const key = await Promise.race([this.#create(), late]).catch(() => undefined);
+    const key = await within(this.#create(), PREPARE_MS);
     if (!key) this.forget();
     return key;
   }
@@ -126,22 +143,29 @@ export class StoredRecovery implements Recovery {
     this.#release = await lock(this.#id).catch(() => undefined);
     if (!this.#release) return "elsewhere";
     this.#owned = true;
-    this.#key = await change(async (keys) => {
-      const stored = (await answer(keys.get(this.#id))) as StoredKey | undefined;
-      if (stored) keys.put({ id: stored.id, key: stored.key });
-      return stored?.key;
-    }).catch(() => undefined);
+    const stored = change(async (keys) => {
+      const found = (await answer(keys.get(this.#id))) as StoredKey | undefined;
+      if (found && !this.#over) keys.put({ id: found.id, key: found.key });
+      return found?.key;
+    });
+    this.#key = await within(stored, DATABASE_MS);
     return this.#key ? "ready" : "missing";
   }
 
   keep(ticket: string): void {
     if (this.#over) return;
     this.#ticket = ticket;
-    try {
-      this.#save({ id: this.#id, ticket });
-    } catch {
-      this.#erase();
-    }
+    this.#remember();
+  }
+
+  get look(): boolean {
+    return this.#look;
+  }
+
+  set look(on: boolean) {
+    if (this.#over || on === this.#look) return;
+    this.#look = on;
+    if (this.#ticket) this.#remember();
   }
 
   async sign(origin: string, nonce: string, seq: number | null): Promise<string> {
@@ -158,7 +182,10 @@ export class StoredRecovery implements Recovery {
     this.#erase();
     const release = () => this.#release?.();
     if (!this.#owned) return release();
-    void change(async (keys) => keys.delete(this.#id)).then(release, release);
+    void within(
+      change(async (keys) => keys.delete(this.#id)),
+      DATABASE_MS,
+    ).then(release);
   }
 
   async #create(): Promise<string | undefined> {
@@ -177,6 +204,18 @@ export class StoredRecovery implements Recovery {
     if (this.#over) return undefined;
     this.#key = privateKey;
     return encode(raw);
+  }
+
+  #remember(): void {
+    try {
+      this.#save({
+        id: this.#id,
+        ticket: this.#ticket!,
+        ...(this.#look && { look: true }),
+      });
+    } catch {
+      this.#erase();
+    }
   }
 
   #save(saved: Saved): void {

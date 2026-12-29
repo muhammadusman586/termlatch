@@ -47,6 +47,36 @@ test("comes back to looking only after a reload", async ({ page, local }) => {
   expect(await page.evaluate(() => window.sent.some((item) => +item > 0))).toBe(false);
 });
 
+test("stays on Look after a reload when the person chose it", async ({ page, local }) => {
+  const agent = await local("type");
+  await page.goto(agent.link);
+  await shows(page, "typing");
+  await expect(rows(page)).toContainText("ready>");
+  await page.locator("#look").click();
+  await shows(page, "holding");
+  for (let i = 0; i < 2; i += 1) {
+    await page.reload();
+    await shows(page, "holding");
+    await run(page, "touch stray");
+    await expect(page.locator("#note")).toContainText("Plug into Type first");
+  }
+  await acked(page);
+  expect(agent.read("stray")).toBe("");
+  expect(await page.evaluate(() => window.sent.some((item) => +item > 0))).toBe(false);
+  await page.locator("#type").click();
+  await shows(page, "typing");
+  await page.reload();
+  await shows(page, "typing");
+  await run(page, "echo typed-$((6*7)) | tee typed");
+  await expect.poll(() => agent.read("typed")).toBe("typed-42\n");
+  await page.locator("#look").click();
+  await shows(page, "holding");
+  await page.locator("#ask").click();
+  await page.locator("#leave").click();
+  await shows(page, "left");
+  await forgotten(page);
+});
+
 test("comes back after leaving the page for a moment", async ({ page, local }) => {
   const agent = await local("type");
   await page.goto(agent.link);
@@ -96,6 +126,8 @@ for (const how of ["a drop", "a reload"]) {
     await expect
       .poll(() => page.evaluate(() => sessionStorage.getItem("termlatch-terminal")))
       .toContain("ticket");
+    await page.locator("#look").click();
+    await shows(page, "holding");
     if (how === "a drop") agent.socket!.terminate();
     else await page.reload();
     await expect.poll(() => agent.of("resume").length).toBe(1);

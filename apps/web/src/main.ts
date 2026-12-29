@@ -72,6 +72,7 @@ let fragile = false;
 let leaving = false;
 let leavingTimer: ReturnType<typeof setTimeout> | undefined;
 let session: Session | Pairing | undefined;
+let recovery: StoredRecovery | undefined;
 let terminal: TerminalView | undefined;
 let resizeTimer: ReturnType<typeof setTimeout> | undefined;
 let connectingTimer: ReturnType<typeof setTimeout> | undefined;
@@ -201,6 +202,11 @@ function refuse(): void {
   mood.classList.add("nudge");
 }
 
+function setHolding(on: boolean): void {
+  holding = on;
+  if (recovery) recovery.look = on;
+}
+
 function plug(port: PortName): void {
   if (state.name !== "connected") return;
   if (state.mode === "view") {
@@ -209,7 +215,7 @@ function plug(port: PortName): void {
   }
   const hold = port === "look";
   if (hold !== holding) {
-    holding = hold;
+    setHolding(hold);
     show();
   } else if (!hold) terminal?.focus();
 }
@@ -248,7 +254,7 @@ function change(next: PageState): void {
     terminal = undefined;
   }
   const keeps = next.name === "connected" && next.mode === "type";
-  if (!keeps && next.name !== "returning") holding = false;
+  if (!keeps && next.name !== "returning") setHolding(false);
   show();
   if (next.name === "connected" || next.name === "returning") openTerminal();
 }
@@ -256,6 +262,8 @@ function change(next: PageState): void {
 function start(link: Link | StoredRecovery): void {
   fragile = false;
   const saved = link instanceof StoredRecovery;
+  recovery = undefined;
+  holding = saved && link.look;
   if (saved) state = { name: "returning" };
   else state = { name: link.kind === "pairing" ? "reaching" : "connecting" };
   connectingTimer = setTimeout(() => change(state), CONNECTING_DELAY_MS);
@@ -269,10 +277,11 @@ function start(link: Link | StoredRecovery): void {
     session = new Pairing({ ...options, connect: link.connect });
     return;
   }
+  recovery = saved ? link : new StoredRecovery();
   session = new Session({
     ...options,
     ...(saved ? { connect: loopback() } : { connect: link.connect, invite: link.invite }),
-    recovery: saved ? link : new StoredRecovery(),
+    recovery,
     leaving: () => leaving,
     onFresh: freshTerminal,
     onReloadOff: () => {
