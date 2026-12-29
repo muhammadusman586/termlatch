@@ -9,7 +9,11 @@ it("requires the single correct entry before mode and defaults to deny", async (
   const send = (code: string) => {
     displayed = code;
   };
-  expect(await approve(prompt, signal, expires, send, () => true)).toBeUndefined();
+  const accepted = vi.fn();
+  expect(await approve(prompt, signal, expires, send, () => true, accepted)).toBe(
+    "wrong-code",
+  );
+  expect(accepted).not.toHaveBeenCalled();
   expect(prompt).toHaveBeenCalledExactlyOnceWith("code", signal);
   expect(/^\d{4}$/.test(displayed)).toBe(true);
   expect(
@@ -19,8 +23,10 @@ it("requires the single correct entry before mode and defaults to deny", async (
       expires,
       send,
       () => true,
+      accepted,
     ),
-  ).toBeUndefined();
+  ).toBe("denied");
+  expect(accepted).toHaveBeenCalledOnce();
 });
 
 it.each(["disconnect", "timeout", "expiry", "abort"] as const)(
@@ -47,8 +53,16 @@ it.each(["disconnect", "timeout", "expiry", "abort"] as const)(
           displayed = code;
         },
         () => connected,
+        vi.fn(),
       );
-      expect(result).toBeUndefined();
+      expect(result).toBe(
+        {
+          disconnect: "phone-left",
+          timeout: "timeout",
+          expiry: "timeout",
+          abort: "stopped",
+        }[reason],
+      );
     } finally {
       vi.useRealTimers();
     }

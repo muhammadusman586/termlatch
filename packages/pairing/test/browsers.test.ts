@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join as pathJoin } from "node:path";
 import { tmpdir } from "node:os";
 import { startRtcTerminal } from "../../../apps/agent/src/rtc.ts";
@@ -12,7 +12,7 @@ import { local } from "../../../apps/signalling/local.ts";
 import { startMac } from "../src/mac.ts";
 import type { Outcome } from "../src/browser.ts";
 import { parseLink, makeLink } from "../src/wire.ts";
-import { parseSignal } from "@termlatch/protocol";
+import { MAX_INPUT_BYTES, parseSignal } from "@termlatch/protocol";
 import type { Prompt } from "../src/approval.ts";
 
 let script: string;
@@ -36,6 +36,7 @@ declare global {
     grants: { epoch: number; mode: string }[];
     transport: ReturnType<typeof window.phone.connectTerminal>;
     bytes: number;
+    accepted: number;
     closedByMac: boolean;
     resized: boolean;
   }
@@ -54,7 +55,10 @@ function join(page: Page, link: string): Promise<Outcome> {
   return page.evaluate((value) => {
     history.replaceState(null, "", value);
     window.cancel = new AbortController();
-    return window.phone.pairPhone(window.display, window.cancel.signal);
+    window.accepted = 0;
+    return window.phone.pairPhone(window.display, window.cancel.signal, undefined, () => {
+      window.accepted++;
+    });
   }, link);
 }
 
@@ -190,6 +194,7 @@ describe.each(["chromium", "webkit"] as const)("%s pairing", (name) => {
         const result = join(page, link);
         if (reason !== "wrong code") {
           await reached.promise;
+          await page.waitForFunction(() => window.accepted === 1);
           if (reason === "disconnect") {
             await page.evaluate(() => window.cancel.abort());
             expect(await mac.done).toBeUndefined();
@@ -200,6 +205,9 @@ describe.each(["chromium", "webkit"] as const)("%s pairing", (name) => {
         }
         expect(await result).toBe("failed");
         expect(await mac.done).toBeUndefined();
+        expect(await page.evaluate(() => window.accepted)).toBe(
+          reason === "wrong code" ? 0 : 1,
+        );
         expect(steps).toEqual(reason === "wrong code" ? ["code"] : ["code", "mode"]);
         expect(await join(page, link)).toBe("failed");
       } finally {
@@ -246,37 +254,43 @@ describe.each(["chromium", "webkit"] as const)("%s pairing", (name) => {
     expect(displayed.mock.calls.length).toBe(0);
   }, 15000);
 
-  it.each(["type", "view"] as const)(
-    "revokes a full real shell window permanently in %s mode",
-    async (mode) => {
-      const localRoom = await local();
-      onTestFinished(() => localRoom.stop());
-      const dir = mkdtempSync(pathJoin(tmpdir(), "termlatch-rtc-"));
-      onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
-      vi.stubEnv("SHELL", "/bin/bash");
-      vi.stubEnv("HOME", dir);
-      onTestFinished(() => {
-        vi.unstubAllEnvs();
-      });
-      writeFileSync(pathJoin(dir, ".bashrc"), 'cd "$HOME"\nPS1="ready>"\n');
-      const code = Promise.withResolvers<string>();
-      const link = Promise.withResolvers<string>();
-      const page = await setup(browser, localRoom.origin, code.resolve);
-      const opened = vi.fn(startShell);
-      const mac = startRtcTerminal(
-        localRoom.origin,
-        link.resolve,
-        async (step) => (step === "code" ? code.promise : "type"),
-        opened,
-      );
-      onTestFinished(mac.revoke);
-      const url = await link.promise;
-      await page.evaluate((value) => {
+  async function openTerminal(slow = false) {
+    const localRoom = await local();
+    onTestFinished(() => localRoom.stop());
+    const dir = mkdtempSync(pathJoin(tmpdir(), "termlatch-rtc-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    vi.stubEnv("SHELL", "/bin/bash");
+    vi.stubEnv("HOME", dir);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    writeFileSync(pathJoin(dir, ".bashrc"), 'cd "$HOME"\nPS1="ready>"\n');
+    const code = Promise.withResolvers<string>();
+    const link = Promise.withResolvers<string>();
+    const page = await setup(browser, localRoom.origin, code.resolve);
+    const opened = vi.fn(startShell);
+    const allow = Promise.withResolvers<string>();
+    const mac = startRtcTerminal(
+      localRoom.origin,
+      link.resolve,
+      async (step) => (step === "code" ? code.promise : allow.promise),
+      opened,
+    );
+    onTestFinished(mac.revoke);
+    const url = await link.promise;
+    await page.evaluate(
+      ({ value, slow }) => {
         history.replaceState(null, "", value);
+        let seq = 0;
+        let reading = false;
         window.grants = [];
         window.bytes = 0;
         window.closedByMac = false;
+        window.accepted = 0;
         window.transport = window.phone.connectTerminal(window.display, {
+          accepted() {
+            window.accepted++;
+          },
           text(value) {
             const frame = JSON.parse(value);
             if (frame.t === "grant") window.grants.push(frame);
@@ -284,26 +298,118 @@ describe.each(["chromium", "webkit"] as const)("%s pairing", (name) => {
           },
           binary(data) {
             window.bytes += data.byteLength;
+            if (!slow) return;
+            seq++;
+            if (reading) return;
+            reading = true;
+            setTimeout(() => {
+              reading = false;
+              window.transport.send(
+                JSON.stringify({ t: "ack", epoch: window.grants[0]!.epoch, seq }),
+              );
+            }, 50);
           },
           close() {
             window.closedByMac = true;
           },
         });
-      }, url);
-      await page.waitForFunction(() => window.grants.length === 1 && window.bytes > 0);
-      expect(opened).toHaveBeenCalledOnce();
-      const shell = opened.mock.results[0]!.value as ReturnType<typeof startShell>;
-      const pause = vi.spyOn(shell, "pause");
-      const write = vi.spyOn(shell, "write");
-      const stop = vi.spyOn(shell, "stop");
-      const input = (command: string) =>
-        page.evaluate((value) => {
-          const data = new TextEncoder().encode(value);
-          const frame = new Uint8Array(data.length + 4);
-          new DataView(frame.buffer).setUint32(0, window.grants.at(-1)!.epoch);
-          frame.set(data, 4);
-          window.transport.send(frame);
-        }, command);
+      },
+      { value: url, slow },
+    );
+    await page.waitForFunction(() => window.accepted === 1);
+    expect(opened).not.toHaveBeenCalled();
+    expect(
+      await page.evaluate(() => window.bytes === 0 && window.grants.length === 0),
+    ).toBe(true);
+    allow.resolve("type");
+    await page.waitForFunction(() => window.grants.length === 1 && window.bytes > 0);
+    expect(opened).toHaveBeenCalledOnce();
+    const shell = opened.mock.results[0]!.value as ReturnType<typeof startShell>;
+    const pauseShell = shell.pause;
+    const pause = vi.spyOn(shell, "pause");
+    const write = vi.spyOn(shell, "write");
+    const stop = vi.spyOn(shell, "stop");
+    const input = (command: string) =>
+      page.evaluate((value) => {
+        const data = new TextEncoder().encode(value);
+        const frame = new Uint8Array(data.length + 4);
+        new DataView(frame.buffer).setUint32(0, window.grants.at(-1)!.epoch);
+        frame.set(data, 4);
+        window.transport.send(frame);
+      }, command);
+    return { dir, page, opened, mac, url, pauseShell, pause, write, stop, input };
+  }
+
+  it("delivers a million-byte paste in order to a raw PTY and keeps typing live", async () => {
+    const { dir, page, mac, input } = await openTerminal();
+    await input(
+      "stty raw -echo && touch ready && head -c 1000000 > paste && stty sane && touch complete\r",
+    );
+    await vi.waitFor(() => expect(existsSync(pathJoin(dir, "ready"))).toBe(true), {
+      timeout: 5000,
+    });
+    await page.evaluate((limit) => {
+      const data = Uint8Array.from({ length: 1_000_000 }, (_, i) => 65 + (i % 26));
+      for (let i = 0; i < data.length; i += limit) {
+        const part = data.subarray(i, i + limit);
+        const frame = new Uint8Array(part.length + 4);
+        new DataView(frame.buffer).setUint32(0, window.grants[0]!.epoch);
+        frame.set(part, 4);
+        window.transport.send(frame);
+      }
+    }, MAX_INPUT_BYTES);
+    expect(await page.evaluate(() => window.closedByMac)).toBe(false);
+    await vi.waitFor(() => expect(existsSync(pathJoin(dir, "complete"))).toBe(true), {
+      timeout: 8000,
+    });
+    const received = readFileSync(pathJoin(dir, "paste"));
+    expect(received.length).toBe(1_000_000);
+    expect(received.every((byte, i) => byte === 65 + (i % 26))).toBe(true);
+    await input("touch live\r");
+    await vi.waitFor(() => expect(existsSync(pathJoin(dir, "live"))).toBe(true), {
+      timeout: 5000,
+    });
+    mac.revoke();
+    expect(await mac.done).toBe("type");
+  }, 30000);
+
+  const flood = process.env.TERMLATCH_MEASURE_STOPS === "flood";
+  if (flood || process.env.TERMLATCH_MEASURE_STOPS === "1") {
+    for (const load of flood ? ["flood"] : ["quiet", "heavy"]) {
+      for (let trial = 1; trial <= (flood ? 100 : 10); trial++) {
+        it(`measures stop delivery ${load} ${trial}`, async () => {
+          const { page, mac, pauseShell, pause, stop, input } = await openTerminal(flood);
+          if (load !== "quiet") {
+            const full = Promise.withResolvers<void>();
+
+            pause.mockImplementation(() => {
+              pauseShell();
+              if (pause.mock.calls.length === (flood ? 4 : 1)) full.resolve();
+            });
+            await input("head -c 8388608 /dev/zero\r");
+            await full.promise;
+          }
+          const start = performance.now();
+          mac.revoke();
+          expect(stop).toHaveBeenCalledOnce();
+          const elapsed = stop.mock.results[0]!.value.then(
+            () => performance.now() - start,
+          );
+          expect(await mac.done).toBe("type");
+          expect(mac.ending).toBe("revoked");
+          const reason = await page.evaluate(() => window.transport.done);
+          expect(["stopped", "lost"]).toContain(reason);
+          console.info("delivery", name, load, reason, (await elapsed).toFixed(2));
+        }, 30000);
+      }
+    }
+  }
+
+  it.each(["type", "view"] as const)(
+    "revokes a full real shell window permanently in %s mode",
+    async (mode) => {
+      const { dir, page, opened, mac, url, pause, write, stop, input } =
+        await openTerminal();
       await input("touch accepted; head -c 1048576 /dev/zero\r");
       await page.waitForFunction(() => window.bytes >= 256 * 1024);
       expect(existsSync(pathJoin(dir, "accepted"))).toBe(true);
@@ -337,6 +443,10 @@ describe.each(["chromium", "webkit"] as const)("%s pairing", (name) => {
       expect(await page.evaluate(() => window.bytes)).toBe(bytes);
       expect(write).toHaveBeenCalledOnce();
       expect(await mac.done).toBe("type");
+      expect(mac.ending).toBe("revoked");
+      expect(["stopped", "lost"]).toContain(
+        await page.evaluate(() => window.transport.done),
+      );
       expect(await join(page, url)).toBe("failed");
       expect(opened).toHaveBeenCalledOnce();
       expect(existsSync(pathJoin(dir, "forbidden"))).toBe(false);

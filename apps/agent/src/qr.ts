@@ -1,13 +1,33 @@
 import encodeQR from "qr";
 
-const instructions = ["Press Ctrl+C here to revoke.", "Open within five minutes."];
-const heading = instructions.join(" ");
+const beside = [
+  "Scan this with your phone.",
+  "",
+  "It works once, for five minutes.",
+  "Keep it private. Whoever opens",
+  "it first can ask to get in.",
+  "",
+  "Next, your phone shows four",
+  "digits. Type them here.",
+  "",
+  "Press Ctrl+C here to stop.",
+];
+
+const linkLabel = "Or open this private link:";
+
 const reset = "\x1b[0m";
 
 type Display = Pick<NodeJS.WriteStream, "columns" | "rows" | "hasColors">;
 
 export function invitationText(link: string, display: Display) {
-  const plain = `${heading}\n${link}\n`;
+  const plain = [
+    "Open this on your phone.",
+    ...beside.slice(1),
+    "",
+    "Open this private link:",
+    link,
+    "",
+  ].join("\n");
   const { columns, rows } = display;
   if (
     !columns ||
@@ -30,8 +50,7 @@ export function invitationText(link: string, display: Display) {
   if (width > columns || height >= rows) return plain;
 
   const linkRows = Math.ceil(link.length / columns);
-  const beside = height + linkRows + Math.ceil(heading.length / columns) + 1 > rows;
-  if (beside && width + 2 + instructions[0]!.length > columns) return plain;
+  if (beside.some((line) => width + 2 + line.length > columns)) return plain;
   const wrap = height + linkRows > rows;
   if (wrap && width + 2 + link.length > (rows - height + 1) * columns) return plain;
 
@@ -42,11 +61,10 @@ export function invitationText(link: string, display: Display) {
     const cells = matrix[y]!.map((top, x) =>
       top ? (lower?.[x] ? "█" : "▀") : lower?.[x] ? "▄" : " ",
     );
-    const note = beside && instructions[y / 2];
+    const note = y / 2 === height - 2 ? linkLabel : beside[y / 2];
     lines.push(colours + cells.join("") + reset + (note ? "  " + note : ""));
   }
 
-  const title = beside ? "" : heading + "\n";
   const newline = height + linkRows < rows ? "\n" : "";
-  return title + lines.join("\n") + (wrap ? "  " : "\n") + link + newline;
+  return lines.join("\n") + (wrap ? "  " : "\n") + link + newline;
 }

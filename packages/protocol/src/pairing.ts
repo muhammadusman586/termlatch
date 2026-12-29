@@ -40,6 +40,8 @@ export const checkSchema = z.discriminatedUnion("t", [
     mode: modeSchema,
     text: z.literal("Mac connected"),
   }),
+  z.strictObject({ t: z.literal("accepted") }),
+  z.strictObject({ t: z.literal("stopped") }),
   z.strictObject({ t: z.literal("confirmed"), text: z.literal("Phone connected") }),
 ]);
 

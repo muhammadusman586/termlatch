@@ -9,6 +9,7 @@ import {
 import { frame, parseLink, hash, open, seal, nonce } from "./wire.ts";
 import { pageNetwork, STUN_SERVER } from "./network.ts";
 import { fingerprint } from "./dtls.ts";
+import { terminalSender } from "./sender.ts";
 import { iceSdp } from "./ice.ts";
 
 async function verify(pc: RTCPeerConnection, expected: string) {
@@ -30,6 +31,7 @@ export function pairPhone(
   showCode: (code: string) => void,
   signal?: AbortSignal,
   attach?: (channel: RTCDataChannel) => void,
+  accepted?: () => void,
 ): Promise<Outcome> {
   const { origin, href } = location;
   const invite = parseLink(href, origin);
@@ -43,8 +45,14 @@ export function pairPhone(
   let pc: RTCPeerConnection | undefined;
   let dc: RTCDataChannel | undefined;
   let phase:
-    "challenge" | "gathering" | "answer" | "verifying" | "ready" | "code" | "ended" =
-    "challenge";
+    | "challenge"
+    | "gathering"
+    | "answer"
+    | "verifying"
+    | "ready"
+    | "code"
+    | "accepted"
+    | "ended" = "challenge";
   let a = "",
     b = "",
     offerHash = "";
@@ -82,7 +90,12 @@ export function pairPhone(
       showCode(msg.code);
       return;
     }
-    if (phase === "code" && msg?.t === "approved") {
+    if (phase === "code" && msg?.t === "accepted") {
+      phase = "accepted";
+      accepted?.();
+      return;
+    }
+    if (phase === "accepted" && msg?.t === "approved") {
       if (approved || !dc || dc.readyState !== "open") return fail();
       send({ t: "confirmed", text: "Phone connected" });
       approved = msg.mode;
@@ -188,10 +201,13 @@ export function pairPhone(
   return done.promise;
 }
 
-type TerminalEvents = {
+export type TerminalEnd = "stopped" | "lost" | "closed" | "failed" | "busy";
+
+export type TerminalEvents = {
+  accepted?(): void;
   text(message: string): void;
   binary(data: Uint8Array): void;
-  close(): void;
+  close(reason: TerminalEnd): void;
 };
 
 export function connectTerminal(
@@ -199,47 +215,47 @@ export function connectTerminal(
   events: TerminalEvents,
 ) {
   const controller = new AbortController();
-  let channel: RTCDataChannel | undefined;
-  function close() {
-    channel = undefined;
+  let sender: ReturnType<typeof terminalSender> | undefined;
+  let ending: TerminalEnd | undefined;
+  function end(reason: TerminalEnd) {
+    ending ??= reason;
+    sender?.clear();
+    sender = undefined;
     controller.abort();
   }
-  const done = pairPhone(showCode, controller.signal, (dc) => {
-    channel = dc;
-    dc.binaryType = "arraybuffer";
-    dc.onmessage = ({ data }) => {
-      if (!channel) return;
-      try {
-        if (
-          typeof data === "string" &&
-          new TextEncoder().encode(data).length <= MAX_FRAME_BYTES
-        )
-          events.text(data);
-        else if (data instanceof ArrayBuffer && data.byteLength <= MAX_FRAME_BYTES)
-          events.binary(new Uint8Array(data));
-        else close();
-      } catch {
-        close();
-      }
-    };
-  }).then((result) => {
-    channel = undefined;
-    events.close();
-    return result;
+  const done = pairPhone(
+    showCode,
+    controller.signal,
+    (dc) => {
+      sender = terminalSender(dc, () => end("lost"));
+      dc.binaryType = "arraybuffer";
+      dc.onmessage = ({ data }) => {
+        if (!sender) return;
+        try {
+          if (readCheck(data)?.t === "stopped") return end("stopped");
+          if (
+            typeof data === "string" &&
+            new TextEncoder().encode(data).length <= MAX_FRAME_BYTES
+          )
+            events.text(data);
+          else if (data instanceof ArrayBuffer && data.byteLength <= MAX_FRAME_BYTES)
+            events.binary(new Uint8Array(data));
+          else end("lost");
+        } catch {
+          end("lost");
+        }
+      };
+    },
+    () => events.accepted?.(),
+  ).then((result) => {
+    sender?.clear();
+    sender = undefined;
+    ending ??= result === "busy" || result === "failed" ? result : "lost";
+    events.close(ending);
+    return ending;
   });
   function send(data: string | Uint8Array<ArrayBuffer>) {
-    if (channel?.readyState !== "open") return;
-    try {
-      const bytes =
-        typeof data === "string"
-          ? new TextEncoder().encode(data).length
-          : data.byteLength;
-      if (bytes > MAX_FRAME_BYTES || channel.bufferedAmount > 512 * 1024) return close();
-      if (typeof data === "string") channel.send(data);
-      else channel.send(data);
-    } catch {
-      close();
-    }
+    return sender?.send(data) ?? false;
   }
-  return { send, close, done };
+  return { send, close: () => end("closed"), done };
 }
