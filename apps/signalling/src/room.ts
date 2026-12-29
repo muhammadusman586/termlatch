@@ -21,7 +21,8 @@ export class RoomState {
 
   constructor(private readonly onEnd?: () => void) {}
 
-  register(agent: Peer, ttl = lifetime) {
+  register(agent: Peer, ttl = lifetime, returning = false) {
+    if (returning) ttl = Math.min(ttl, 60000);
     if (this.agent || this.ended) return false;
     this.agent = agent;
     this.expires = Date.now() + ttl;

@@ -260,3 +260,27 @@ it("enforces socket and room limits before allocation in the local runtime", asy
     await isolated.stop();
   }
 }, 15000);
+
+it("distinguishes an early return join and limits return rooms to eight", async () => {
+  const isolated = await local();
+  try {
+    const early = await connect(isolated.origin);
+    const room = id();
+    early.send({ v, t: "return-join", room });
+    expect(await early.next()).toEqual({ t: "early" });
+    await early.closed();
+    for (let i = 0; i < 9; i++) {
+      const agent = await connect(isolated.origin);
+      agent.send({
+        v,
+        t: "return-register",
+        room: i === 0 ? room : id(),
+        body: challenge,
+      });
+      if (i === 8) await agent.silent();
+      else expect(await agent.next()).toEqual({ t: "registered" });
+    }
+  } finally {
+    await isolated.stop();
+  }
+}, 15000);
