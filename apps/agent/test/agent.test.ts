@@ -17,6 +17,7 @@ import {
   MAX_FRAME_BYTES,
   parseAgentMessage,
   PROTOCOL_VERSION,
+  resumeProof,
   type AgentMessage,
 } from "@termlatch/protocol";
 import { spawn } from "node-pty";
@@ -395,3 +396,98 @@ for (const shell of ["/bin/zsh", "/bin/bash"].filter((s) => existsSync(s))) {
     expect(() => process.kill(pid, 0)).toThrow();
   });
 }
+
+it.each(["view", "type"] as const)(
+  "rotates proof-bound %s access over loopback and refuses a copied ticket",
+  async (mode) => {
+    const a = await launch("/bin/bash");
+    const key = () =>
+      crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, [
+        "sign",
+        "verify",
+      ]);
+    const keys = await key();
+    const resumeKey = Buffer.from(
+      await crypto.subtle.exportKey("raw", keys.publicKey),
+    ).toString("base64url");
+    const peer = a.connect();
+    await peer.open();
+    peer.send({ ...a.hello, resumeKey });
+    await until(a.prompted);
+    expect(peer.messages.length).toBe(0);
+    a.terminal.write(mode + "\r");
+    await until(() => peer.output().includes("ready>"));
+    const pid = a.shellPid();
+    const ticket = peer.messages.find((m) => m.t === "ticket")!.ticket;
+    const last = peer.seq();
+    peer.send({ t: "ack", epoch: 1, seq: last });
+    peer.client.close();
+    await peer.closed();
+
+    async function request(token: string, seq: number | null) {
+      const client = a.connect();
+      await client.open();
+      client.send({ t: "resume", v: 1, ticket: token, seq });
+      return client;
+    }
+    async function prove(
+      client: ReturnType<typeof a.connect>,
+      token: string,
+      seq: number | null,
+      privateKey: typeof keys.privateKey,
+    ) {
+      await until(() => client.messages[0]?.t === "challenge");
+      const challenge = client.messages.find((m) => m.t === "challenge")!;
+      const signed = await crypto.subtle.sign(
+        { name: "ECDSA", hash: "SHA-256" },
+        privateKey,
+        resumeProof(a.origin, challenge.nonce, token, seq),
+      );
+      client.send({ t: "proof", signature: Buffer.from(signed).toString("base64url") });
+    }
+    const thief = await request(ticket, null);
+    await prove(thief, ticket, null, (await key()).privateKey);
+    await thief.closed();
+    expect(thief.messages.map((m) => m.t)).toEqual(["challenge"]);
+    expect(thief.chunks).toHaveLength(0);
+    const first = await request(ticket, last);
+    const second = await request(ticket, last);
+    await until(() => second.messages.length === 1);
+    await prove(first, ticket, last, keys.privateKey);
+    await second.closed();
+    expect(second.messages.map((m) => m.t)).toEqual(["challenge"]);
+    await until(() => first.messages.some((m) => m.t === "replay"));
+    const next = first.messages.find((m) => m.t === "ticket")!.ticket;
+    expect(next !== ticket).toBe(true);
+    expect(first.messages.find((m) => m.t === "replay")).toMatchObject({
+      epoch: 2,
+      seq: last,
+      through: last,
+    });
+    first.send({ t: "ack", epoch: 2, seq: last });
+    await until(() => first.messages.some((m) => m.t === "grant"));
+    first.client.close();
+    await first.closed();
+    const reused = await request(ticket, null);
+    await reused.closed();
+    expect(reused.messages.length + reused.chunks.length).toBe(0);
+    const fresh = await request(next, null);
+    await prove(fresh, next, null, keys.privateKey);
+    await until(() => fresh.output().includes("ready>"));
+    expect(fresh.output().equals(peer.output())).toBe(true);
+    expect(fresh.messages.map((m) => m.t)).toEqual(["challenge", "ticket", "replay"]);
+    fresh.client.send(encodeInput(4, Buffer.from("touch replayed\r")));
+    fresh.send({ t: "ack", epoch: 4, seq: last });
+    await until(() => fresh.messages.some((m) => m.t === "grant"));
+    expect(fresh.messages.at(-1)).toMatchObject({ t: "grant", epoch: 5, mode });
+    expect(a.shellPid()).toBe(pid);
+    fresh.client.send(encodeInput(5, Buffer.from("touch allowed\r")));
+    if (mode === "type") await until(() => existsSync(a.file("allowed")));
+    fresh.send({ t: "leave", epoch: 5 });
+    await a.exited();
+    expect(existsSync(a.file("replayed"))).toBe(false);
+    expect(existsSync(a.file("allowed"))).toBe(mode === "type");
+    expect(a.displayed(ticket) || a.displayed(next)).toBe(false);
+  },
+  15000,
+);

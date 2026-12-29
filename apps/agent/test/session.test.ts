@@ -18,7 +18,7 @@ import { expect, it, vi } from "vitest";
 import { ensureHelper, type Shell } from "../src/shell.ts";
 import { startSession } from "../src/session.ts";
 
-function setup(mode: Mode = "type") {
+function setup(mode: Mode = "type", recovery = false) {
   let output!: Parameters<Shell["onOutput"]>[0];
   let exit!: Parameters<Shell["onExit"]>[0];
   const shell = {
@@ -40,6 +40,7 @@ function setup(mode: Mode = "type") {
     { send: (frame) => frames.push(frame), close },
     mode,
     () => shell,
+    recovery,
   );
   const grant = frames[0];
   if (!grant || grant instanceof Uint8Array || grant.t !== "grant")
@@ -182,4 +183,145 @@ it("cuts off both directions with a full window before any ack", () => {
   expect(s.shell.resume).not.toHaveBeenCalled();
   expect(s.shell.resize).not.toHaveBeenCalled();
   expect(s.shell.stop).toHaveBeenCalledOnce();
+});
+
+it("resumes at the acknowledged size and replays a split escape sequence byte for byte after reload", () => {
+  const s = setup("type", true);
+  const prefix = Buffer.from("\x1b[38;5;");
+  const suffix = Buffer.from("42mraw\xff", "latin1");
+  const size = { cols: 91, rows: 33 };
+  s.receive(encodeInput(1, Buffer.from("once")));
+  s.send("resize", size);
+  s.output(prefix);
+  s.send("ack", { seq: 2 });
+  s.output(suffix);
+  expect(s.detach()).toBe(true);
+  s.receive(encodeInput(1, Buffer.from("offline")));
+  s.output(Buffer.of(0));
+  s.frames.length = 0;
+  expect(s.resume(3)).toBe(false);
+  expect(s.resume(1)).toBe(false);
+  expect(s.resume(2)).toBe(true);
+  expect(s.frames).toEqual([
+    { t: "replay", epoch: 2, seq: 2, through: 4, ...size },
+    suffix,
+    Buffer.of(0),
+  ]);
+  s.send("ack", { epoch: 2, seq: 4 });
+  expect(s.frames.at(-1)).toMatchObject({
+    t: "grant",
+    mode: "type",
+    epoch: 3,
+    ...size,
+    seq: 4,
+  });
+  s.detach();
+  s.frames.length = 0;
+  expect(s.resume(null)).toBe(true);
+  expect(s.frames).toEqual([
+    { t: "replay", epoch: 4, seq: 0, through: 4, cols: 80, rows: 24 },
+    { t: "size", ...size },
+    prefix,
+    suffix,
+    Buffer.of(0),
+  ]);
+  s.output(Buffer.from("live"));
+  s.send("ack", { epoch: 3, seq: 4 });
+  s.send("ack", { epoch: 4, seq: 3 });
+  s.send("resize", { epoch: 4, cols: 95, rows: 32 });
+  s.receive(encodeInput(4, Buffer.from("auto")));
+  expect(s.shell.write).toHaveBeenCalledOnce();
+  expect(s.shell.resize).toHaveBeenCalledOnce();
+  expect(s.frames).toHaveLength(5);
+  s.send("ack", { epoch: 4, seq: 4 });
+  expect(s.frames.slice(-2)).toEqual([
+    { t: "grant", mode: "type", epoch: 5, seq: 4, ...size },
+    Buffer.from("live"),
+  ]);
+  s.receive(encodeInput(4, Buffer.from("late")));
+  s.receive(encodeInput(5, Buffer.from("ok")));
+  expect(s.shell.write).toHaveBeenCalledTimes(2);
+  expect(s.shell.write).toHaveBeenLastCalledWith(Uint8Array.of(111, 107));
+});
+
+it("bounds replay, survives a second disconnect, and revokes before the final ack", () => {
+  const s = setup("type", true);
+  for (let n = 1; n <= 40; n++) {
+    s.output(Buffer.alloc(MAX_FRAME_BYTES, n));
+    s.send("ack", { seq: n });
+  }
+  s.detach();
+  s.frames.length = 0;
+  s.resume(null);
+  expect(s.frames).toHaveLength(17);
+  s.send("ack", { epoch: 2, seq: 12 });
+  expect(s.frames).toHaveLength(29);
+  s.detach();
+  s.frames.length = 0;
+  s.resume(12);
+  expect(s.frames).toHaveLength(17);
+  expect(s.frames[1]).toEqual(Buffer.alloc(MAX_FRAME_BYTES, 13));
+  s.send("ack", { epoch: 3, seq: 28 });
+  expect(s.frames.at(-1)).toEqual(Buffer.alloc(MAX_FRAME_BYTES, 40));
+  s.stop();
+  s.send("ack", { epoch: 3, seq: 40 });
+  s.receive(encodeInput(4, Buffer.of(1)));
+  expect(s.shell.write).not.toHaveBeenCalled();
+  expect(s.shell.stop).toHaveBeenCalledOnce();
+  expect(s.frames.some((f) => !(f instanceof Uint8Array) && f.t === "grant")).toBe(false);
+  expect(s.detach()).toBe(false);
+  expect(s.resume(null)).toBe(false);
+});
+
+it("cannot ack beyond the replay window to unlock input", () => {
+  const s = setup("type", true);
+  s.output(Buffer.alloc(17 * MAX_FRAME_BYTES));
+  s.detach();
+  s.resume(null);
+  s.send("ack", { epoch: 2, seq: 17 });
+  expect(s.shell.stop).toHaveBeenCalledOnce();
+});
+
+it("requires an explicit ack even for an empty replay and keeps viewers read-only", () => {
+  const s = setup("view", true);
+  s.detach();
+  s.resume(null);
+  expect(s.frames.at(-1)).toMatchObject({ t: "replay", through: 0 });
+  s.send("ack", { epoch: 2, seq: 0 });
+  expect(s.frames.at(-1)).toMatchObject({ t: "grant", mode: "view", epoch: 3 });
+  s.grant("type");
+  expect(s.frames.at(-1)).toMatchObject({ t: "grant", mode: "view", epoch: 3 });
+  s.receive(encodeInput(3, Buffer.of(5)));
+  s.send("resize", { epoch: 3, cols: 100, rows: 35 });
+  expect(s.shell.write).not.toHaveBeenCalled();
+  expect(s.shell.resize).not.toHaveBeenCalled();
+  s.detach();
+  s.exit({ exitCode: 0 });
+  expect(s.resume(null)).toBe(false);
+  expect(s.resume(0)).toBe(false);
+});
+
+it("counts framing and resizes in the 8 MiB limit and keeps the live shell and suffix", () => {
+  const s = setup("type", true);
+  const frame = Buffer.alloc(MAX_FRAME_BYTES - 2);
+  for (let n = 1; n < 512; n++) {
+    s.output(frame);
+    s.send("ack", { seq: n });
+    s.frames.length = 0;
+  }
+  s.send("resize", { cols: 88, rows: 22 });
+  s.output(Buffer.alloc(MAX_FRAME_BYTES - 8));
+  s.send("ack", { seq: 513 });
+  expect(s.frames).toHaveLength(2);
+  s.output(Buffer.of(1));
+  s.output(Buffer.of(2));
+  expect(s.frames.slice(2)).toEqual([{ t: "reload-off" }, Buffer.of(1), Buffer.of(2)]);
+  s.detach();
+  expect(s.resume(null)).toBe(false);
+  expect(s.resume(513)).toBe(true);
+  expect(s.frames.slice(-3)).toEqual([{ t: "reload-off" }, Buffer.of(1), Buffer.of(2)]);
+  s.send("ack", { epoch: 2, seq: 515 });
+  s.receive(encodeInput(3, Buffer.of(3)));
+  expect(s.shell.write).toHaveBeenCalledOnce();
+  expect(s.shell.stop).not.toHaveBeenCalled();
 });
