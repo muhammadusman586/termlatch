@@ -12,7 +12,7 @@ import { frame, makeLink, hash, open, seal, nonce } from "./wire.ts";
 import { fingerprint, matches, loopbackSdp } from "./dtls.ts";
 import { approve, readPrompt, type Prompt } from "./approval.ts";
 
-export type { Prompt };
+export { readPrompt, type Prompt };
 
 type Frame = string | Uint8Array;
 type Attach = (
