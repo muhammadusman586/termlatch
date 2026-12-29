@@ -72,7 +72,7 @@ async function ask(step: "code" | "mode" | "return", signal: AbortSignal) {
     stdin.on("data", data);
     stdout.write(
       step === "return"
-        ? "Type the fresh four digits on your phone. One try. Code: "
+        ? "Type the four new digits shown on your phone. One try. Code: "
         : (step === "code" ? codeQuestion : modeQuestion).join("\n"),
     );
     stdin.resume();
