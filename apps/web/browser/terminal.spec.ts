@@ -29,15 +29,24 @@ test("takes the invitation out of the address before connecting", async ({
   expect(
     await page.evaluate(() => (window as unknown as { order: string[] }).order),
   ).toEqual(["replace", `socket ${origin}`]);
-  expect(agent.of("hello")).toEqual([{ t: "hello", v: 1, method: "loopback", invite }]);
+  expect(agent.of("hello")).toEqual([
+    {
+      t: "hello",
+      v: 1,
+      method: "loopback",
+      invite,
+      resumeKey: expect.stringMatching(/^B[\w-]{86}$/),
+    },
+  ]);
   expect(
     await page.evaluate(() => [
       { ...localStorage },
-      { ...sessionStorage },
+      Object.keys(sessionStorage),
       document.cookie,
       history.state,
     ]),
-  ).toEqual([{}, {}, "", null]);
+  ).toEqual([{}, ["termlatch-terminal"], "", null]);
+  expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain(invite);
   expect(await page.content()).not.toContain(invite);
   expect(agent.requests.join()).not.toContain(invite);
 });
@@ -48,6 +57,7 @@ test("asks for the full link after a reload or without one", async ({
   origin,
 }) => {
   await join(page, agent, origin);
+  await page.evaluate(() => document.fonts.ready.then(() => {}));
   await page.reload();
   await expect(scene(page)).toHaveAttribute("data-scene", "missing");
   await page.goto(`${origin}#short`);

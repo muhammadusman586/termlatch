@@ -16,12 +16,21 @@ export type Scene =
   | "denied"
   | "refused"
   | "missing"
+  | "returning"
+  | "gone"
   | "typing"
   | "holding"
   | "looking"
   | "ended"
   | "left"
   | "lost";
+
+const losses: Record<(State & { name: "gone" })["reason"], string> = {
+  refused:
+    "A page has one minute to come back after a reload. Your Mac did not let this one in.",
+  elsewhere: "This terminal is open in another tab. Carry on there.",
+  "too-much": "It had printed too much to be shown again after a reload.",
+};
 
 export type Description = {
   scene: Scene;
@@ -41,9 +50,7 @@ export function describe(state: PageState, holding = false): Description {
       return {
         scene,
         title: "The link is missing.",
-        text: [
-          "Open the full link your Mac printed. Reloading this page drops it, because each link works once.",
-        ],
+        text: ["Open the full link your Mac printed. Each link works once."],
         mood: "",
       };
     case "connecting":
@@ -102,6 +109,20 @@ export function describe(state: PageState, holding = false): Description {
           "The command was stopped there and this screen was cleared. Run it again on your Mac for a new link.",
         ],
         mood: "Not connected",
+      };
+    case "returning":
+      return {
+        scene,
+        title: "Getting your terminal back.",
+        text: ["Nothing you type is sent until it is here."],
+        mood: "Coming back",
+      };
+    case "gone":
+      return {
+        scene,
+        title: "Could not get it back.",
+        text: [losses[state.reason]],
+        mood: "",
       };
     case "waiting":
       return {

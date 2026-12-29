@@ -47,7 +47,10 @@ describe.each(browserNames)("%s: normal use", (name) => {
         { ...sessionStorage },
         document.cookie,
       ]),
-    ).toEqual([{}, {}, ""]);
+    ).toEqual([{}, { "termlatch-terminal": expect.any(String) }, ""]);
+    expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain(
+      agent.token,
+    );
   });
 
   it("sends Unicode bytes, Ctrl+C and the new size to the shell", async () => {
@@ -135,14 +138,18 @@ describe.each(browserNames)("%s: normal use", (name) => {
     expect(listeners([agent.pid])).toEqual([]);
   });
 
-  it("ends the agent and the shell when the page is closed", async () => {
-    const agent = await launchAgent();
+  it("ends the agent and the shell a minute after the page is closed", async () => {
+    const agent = await launchAgent({ shiftable: true, env: { SHIFT_TIMERS: "1" } });
     const page = await browsers.page();
     await page.goto(agent.link);
     await agent.approve("type");
     await expectScene(page, "typing");
     const shells = agent.shellPids();
     await page.close();
+    await sleep(1500);
+    expect(agent.hasExited()).toBe(false);
+    expect(alive(shells[0]!)).toBe(true);
+    agent.expire();
     await Promise.race([agent.exited, sleep(5000)]);
     expect(agent.hasExited()).toBe(true);
     expect(await waitUntil(() => !alive(shells[0]!), 3000)).toBe(true);

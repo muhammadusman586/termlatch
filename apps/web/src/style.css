@@ -346,6 +346,17 @@ kbd {
   font-weight: 800;
 }
 
+.now {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+}
+
+.fragile {
+  color: #cbbcf0;
+  font-size: 15px;
+}
+
 .nudge {
   animation: nudge 0.35s;
 }
@@ -532,6 +543,16 @@ kbd {
 
   .mood {
     font-size: 17px;
+    line-height: 1.1;
+  }
+
+  .now {
+    display: grid;
+    gap: 1px;
+  }
+
+  .fragile {
+    font-size: 13px;
     line-height: 1.1;
   }
 

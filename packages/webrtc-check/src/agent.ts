@@ -33,6 +33,7 @@ export class AgentSide {
   };
   readonly done: Promise<void>;
   private resolveDone!: () => void;
+  private readonly bindAddress: string | null;
   private pc: PeerConnection;
   private channel: DataChannel | null = null;
   private states: string[] = [];
@@ -43,6 +44,7 @@ export class AgentSide {
       iceServers: [],
     };
     if (options.bindAddress) config.bindAddress = options.bindAddress;
+    this.bindAddress = options.bindAddress;
     this.pc = new nodeDataChannel.PeerConnection("agent", config);
     this.pc.onStateChange((state) => this.states.push(state));
     this.pc.onDataChannel((channel) => this.attach(channel));
@@ -58,7 +60,16 @@ export class AgentSide {
         if (state === "complete") resolve();
       });
     });
-    this.pc.setRemoteDescription(offerSdp, "offer" as never);
+    const offer = this.bindAddress
+      ? offerSdp
+          .split("\r\n")
+          .filter(
+            (line) =>
+              !line.startsWith("a=candidate:") || line.split(" ")[4] === this.bindAddress,
+          )
+          .join("\r\n")
+      : offerSdp;
+    this.pc.setRemoteDescription(offer, "offer" as never);
     await gathered;
     const description = this.pc.localDescription();
     if (!description) throw new Error("no local description");

@@ -1,16 +1,18 @@
-import { firstLink, takeLink, type Link } from "./link.js";
+import { firstLink, loopback, takeLink, type Link } from "./link.js";
 import "@xterm/xterm/css/xterm.css";
 import "./style.css";
 import { createCord, type PortName } from "./cord.js";
 import { describe, type PageState, type Scene } from "./describe.js";
 import { narrow } from "./media.js";
 import { Pairing } from "./pairing.js";
+import { expireKeys, RECOVERY_MS, savedTerminal, StoredRecovery } from "./recovery.js";
 import { Session, type Refusal } from "./session.js";
 import { createTerminal, loadFonts, type TerminalView, type Use } from "./terminal.js";
 
 const RESIZE_DELAY_MS = 100;
 const CONNECTING_DELAY_MS = 300;
 const NOTE_MS = 4000;
+const LEAVING_MS = 3000;
 
 const root = document.documentElement;
 const get = <T extends HTMLElement = HTMLElement>(id: string) =>
@@ -26,6 +28,7 @@ const note = get("note");
 const status = get("status");
 
 const uses: Partial<Record<Scene, Use>> = {
+  returning: "wait",
   typing: "type",
   holding: "hold",
   looking: "view",
@@ -40,6 +43,7 @@ const nexts: Partial<Record<Scene, [title: string, text: string]>> = {
     "To open a terminal",
     "Run the command on your Mac, then open the link it prints.",
   ],
+  gone: ["To start a new one", again],
   busy: [
     "On your Mac",
     "Press Ctrl+C, then run the command again. Never type digits you cannot see on your own screen.",
@@ -49,6 +53,8 @@ const refusals: Record<Refusal, string> = {
   "too-big": "That paste was too big, so nothing was sent.",
   busy: "That was not sent, because an earlier paste is still going.",
 };
+const fragileNote =
+  "This terminal has printed a lot. Reloading the page would now lose it.";
 const openPorts: Scene[] = ["waiting", "accepted", "busy"];
 const asks: Scene[] = ["waiting", "code", "accepted"];
 const fonts = loadFonts();
@@ -62,7 +68,11 @@ const cord = createCord({
 
 let state: PageState = { name: "connecting" };
 let holding = false;
+let fragile = false;
+let leaving = false;
+let leavingTimer: ReturnType<typeof setTimeout> | undefined;
 let session: Session | Pairing | undefined;
+let recovery: StoredRecovery | undefined;
 let terminal: TerminalView | undefined;
 let resizeTimer: ReturnType<typeof setTimeout> | undefined;
 let connectingTimer: ReturnType<typeof setTimeout> | undefined;
@@ -99,6 +109,7 @@ function show(): void {
   const { scene, title, text, mood: word } = describe(state, holding);
   const use = uses[scene];
   const done = use === "done";
+  const returning = use === "wait";
   root.dataset.scene = scene;
   root.toggleAttribute("data-done", done);
   document.title = `${spoken()} - Termlatch`;
@@ -124,17 +135,22 @@ function show(): void {
   get("panel-title").textContent = title;
   get("panel-text").textContent = text.join(" ");
   mood.textContent = word;
-  lookButton.disabled = typeButton.disabled = done;
+  lookButton.disabled = typeButton.disabled = done || returning;
   lookButton.setAttribute("aria-pressed", String(looking()));
   typeButton.setAttribute("aria-pressed", String(scene === "typing"));
   typeButton.setAttribute("aria-disabled", String(scene === "looking"));
-  get("end").hidden = done;
+  get("end").hidden = done || returning;
+  get("fragile").hidden = done || !fragile;
   get("port-wait").classList.toggle("shut", !openPorts.includes(scene));
-  get("port-look").classList.toggle("shut", done);
-  get("port-type").classList.toggle("shut", done || scene === "looking");
+  get("port-look").classList.toggle("shut", done || returning);
+  get("port-type").classList.toggle("shut", done || returning || scene === "looking");
 
   hideNote();
   ask(false);
+  if (returning) {
+    note.textContent = spoken();
+    note.hidden = false;
+  }
   status.textContent = spoken() + showDigits();
   if (use) terminal?.use(use);
   cord.show(scene);
@@ -186,6 +202,11 @@ function refuse(): void {
   mood.classList.add("nudge");
 }
 
+function setHolding(on: boolean): void {
+  holding = on;
+  if (recovery) recovery.look = on;
+}
+
 function plug(port: PortName): void {
   if (state.name !== "connected") return;
   if (state.mode === "view") {
@@ -194,7 +215,7 @@ function plug(port: PortName): void {
   }
   const hold = port === "look";
   if (hold !== holding) {
-    holding = hold;
+    setHolding(hold);
     show();
   } else if (!hold) terminal?.focus();
 }
@@ -204,36 +225,75 @@ function fit(): void {
   if (size) session?.resize(size);
 }
 
-function start(link: Link): void {
+function openTerminal(): void {
+  const view = terminal;
+  void fonts.then(() => {
+    if (!view || terminal !== view) return;
+    view.open();
+    fit();
+  });
+}
+
+function freshTerminal(): TerminalView {
   terminal?.dispose();
-  const view = createTerminal(container, (data) => session?.type(data));
+  const view = createTerminal(container, (data) => {
+    if (terminal === view) session?.type(data);
+  });
   terminal = view;
-  state = { name: link.kind === "pairing" ? "reaching" : "connecting" };
-  connectingTimer = setTimeout(show, CONNECTING_DELAY_MS);
+  if (state.name === "returning" && root.dataset.scene === "returning") {
+    view.use("wait");
+    openTerminal();
+  }
+  return view;
+}
+
+function change(next: PageState): void {
+  state = next;
+  if (next.name === "revoked") {
+    terminal?.dispose();
+    terminal = undefined;
+  }
+  const keeps = next.name === "connected" && next.mode === "type";
+  if (!keeps && next.name !== "returning") setHolding(false);
+  show();
+  if (next.name === "connected" || next.name === "returning") openTerminal();
+}
+
+function start(link: Link | StoredRecovery): void {
+  fragile = false;
+  const saved = link instanceof StoredRecovery;
+  recovery = undefined;
+  holding = saved && link.look;
+  if (saved) state = { name: "returning" };
+  else state = { name: link.kind === "pairing" ? "reaching" : "connecting" };
+  connectingTimer = setTimeout(() => change(state), CONNECTING_DELAY_MS);
   const options = {
-    screen: view,
-    onState: (next: PageState) => {
-      state = next;
-      if (next.name === "revoked") {
-        view.dispose();
-        terminal = undefined;
-      }
-      if (next.name !== "connected" || next.mode === "view") holding = false;
-      show();
-      if (next.name !== "connected") return;
-      void fonts.then(() => {
-        if (terminal !== view) return;
-        view.open();
-        fit();
-      });
-    },
+    screen: freshTerminal(),
+    onState: change,
     onGap: () => {},
     onRefused: (refusal: Refusal) => tell(refusals[refusal]),
   };
-  session =
-    link.kind === "pairing"
-      ? new Pairing({ ...options, connect: link.connect })
-      : new Session({ ...options, connect: link.connect, invite: link.invite });
+  if (!saved && link.kind === "pairing") {
+    session = new Pairing({ ...options, connect: link.connect });
+    return;
+  }
+  recovery = saved ? link : new StoredRecovery();
+  session = new Session({
+    ...options,
+    ...(saved ? { connect: loopback() } : { connect: link.connect, invite: link.invite }),
+    recovery,
+    leaving: () => leaving,
+    onFresh: freshTerminal,
+    onReloadOff: () => {
+      if (fragile) return;
+      fragile = true;
+      get("fragile").hidden = false;
+      if (scene() !== "returning") tell(fragileNote);
+    },
+  });
+  const expire = () => void expireKeys().catch(() => {});
+  expire();
+  setTimeout(expire, RECOVERY_MS + 1000);
 }
 
 lookButton.addEventListener("click", () => plug("look"));
@@ -267,6 +327,10 @@ addEventListener(
     }
     const onButton = target instanceof Element && target.closest("button") !== null;
     if (onButton && (key === " " || key === "Enter")) return;
+    if (scene() === "returning" && !event.ctrlKey) {
+      if (key.length === 1 || ["Enter", "Backspace"].includes(key)) stop();
+      return;
+    }
     if (looking() && (key.length === 1 || ["Enter", "Backspace"].includes(key))) {
       stop();
       refuse();
@@ -278,10 +342,11 @@ addEventListener(
 addEventListener(
   "paste",
   (event) => {
-    if (!looking()) return;
+    const returning = scene() === "returning";
+    if (!looking() && !returning) return;
     event.preventDefault();
     event.stopPropagation();
-    refuse();
+    if (!returning) refuse();
   },
   { capture: true },
 );
@@ -291,12 +356,25 @@ new ResizeObserver(() => {
   resizeTimer = setTimeout(fit, RESIZE_DELAY_MS);
 }).observe(container);
 
+function leave(on: boolean): void {
+  clearTimeout(leavingTimer);
+  leaving = on;
+}
+
+addEventListener("beforeunload", () => {
+  leave(true);
+  leavingTimer = setTimeout(() => leave(false), LEAVING_MS);
+});
+addEventListener("pagehide", () => leave(true));
+addEventListener("pageshow", () => leave(false));
+
 addEventListener("hashchange", () => {
   const link = takeLink(session?.live);
   if (link) start(link);
 });
 
-if (firstLink) start(firstLink);
+const first = firstLink ?? savedTerminal();
+if (first) start(first);
 else {
   state = { name: "no-invite" };
   show();
