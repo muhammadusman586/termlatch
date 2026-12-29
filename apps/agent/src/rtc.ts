@@ -32,6 +32,9 @@ export function startRtcTerminal(
   });
   return {
     revoke: mac.stop,
+    get ending() {
+      return mac.ending;
+    },
     viewOnly: () => session?.grant("view"),
     done: mac.done.then(async (mode) => {
       await session?.stop();

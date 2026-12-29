@@ -12,9 +12,10 @@ import { frame, makeLink, hash, open, seal, nonce } from "./wire.ts";
 import { fingerprint, matches } from "./dtls.ts";
 import { iceSdp } from "./ice.ts";
 import { macNetwork, STUN_SERVER } from "./network.ts";
-import { approve, readPrompt, type Prompt } from "./approval.ts";
+import { approve, readPrompt, type Prompt, type Refusal } from "./approval.ts";
 
 export type { Prompt };
+export type MacEnd = Refusal | "expired" | "revoked" | "disconnected" | "failed";
 
 type Frame = string | Uint8Array;
 type Attach = (
@@ -62,12 +63,36 @@ export function startMac(
   let result: Mode | undefined;
   let approvalDeadline = 0;
   let approvalTimer: ReturnType<typeof setTimeout> | undefined;
-  const timer = setTimeout(stop, 300000);
+  let ending: MacEnd | undefined;
+  const timer = setTimeout(
+    () => finish(phase === "waiting" ? "expired" : "timeout"),
+    300000,
+  );
 
   function stop() {
+    finish(
+      phase === "terminal"
+        ? "disconnected"
+        : phase === "approving"
+          ? "phone-left"
+          : "failed",
+    );
+  }
+
+  function notifyStopped() {
+    try {
+      channel?.sendMessage(JSON.stringify({ t: "stopped" } satisfies CheckMessage));
+    } catch {
+      return;
+    }
+  }
+
+  function finish(reason: MacEnd) {
     if (signal.aborted) return;
+    ending = reason;
     forward = undefined;
-    controller.abort();
+    controller.abort(reason);
+    if (reason === "revoked") notifyStopped();
     clearTimeout(timer);
     clearTimeout(approvalTimer);
     key.fill(0);
@@ -113,7 +138,7 @@ export function startMac(
     if (!connected()) return stop();
     const msg = readCheck(data);
     if (phase === "approved" && msg?.t === "confirmed") {
-      if (Date.now() >= approvalDeadline) return stop();
+      if (Date.now() >= approvalDeadline) return finish("timeout");
       result = approvedMode;
       if (!attach || !approvedMode) return stop();
       phase = "terminal";
@@ -129,15 +154,17 @@ export function startMac(
     if (!matches(expected, actual.algorithm, actual.value)) return stop();
     phase = "approving";
     approvalDeadline = Date.now() + 60000;
-    approvalTimer = setTimeout(stop, 60000);
+    approvalTimer = setTimeout(() => finish("timeout"), 60000);
     const mode = await approve(
       prompt,
       signal,
       expires,
       (code) => send({ t: "code", code }),
       connected,
+      () => send({ t: "accepted" }),
     );
-    if (!mode || !connected() || phase !== "approving") return stop();
+    if (mode !== "view" && mode !== "type") return finish(mode);
+    if (!connected() || phase !== "approving") return stop();
     key.fill(0);
     approvedMode = mode;
     phase = "approved";
@@ -260,5 +287,11 @@ export function startMac(
       })
       .catch(stop);
   });
-  return { stop, done: done.promise };
+  return {
+    stop: () => finish(phase === "terminal" ? "revoked" : "stopped"),
+    done: done.promise,
+    get ending() {
+      return ending;
+    },
+  };
 }

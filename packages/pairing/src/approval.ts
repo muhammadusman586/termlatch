@@ -56,19 +56,39 @@ export const readPrompt: Prompt = async (step, signal) => {
   });
 };
 
+export type Refusal = "wrong-code" | "denied" | "timeout" | "phone-left" | "stopped";
+
 export async function approve(
   prompt: Prompt,
   signal: AbortSignal,
   expires: number,
   sendCode: (code: string) => void,
   connected: () => boolean,
-): Promise<Mode | undefined> {
+  accepted: () => void,
+): Promise<Mode | Refusal> {
   const deadline = Math.min(expires, Date.now() + 60000);
-  const live = () => !signal.aborted && connected() && Date.now() < deadline;
-  if (!live()) return;
+  function interrupted(): Refusal | undefined {
+    if (signal.aborted) {
+      if (signal.reason === "phone-left" || signal.reason === "timeout")
+        return signal.reason;
+      return "stopped";
+    }
+    if (Date.now() >= deadline) return "timeout";
+    if (!connected()) return "phone-left";
+  }
+  const initial = interrupted();
+  if (initial) return initial;
   const code = randomInt(10000).toString().padStart(4, "0");
   sendCode(code);
-  if (!live() || (await prompt("code", signal)) !== code || !live()) return;
+  const entry = await prompt("code", signal);
+  const stopped = interrupted();
+  if (stopped) return stopped;
+  if (entry === undefined) return "stopped";
+  if (entry !== code) return "wrong-code";
+  accepted();
   const mode = await prompt("mode", signal);
-  if (live() && (mode === "view" || mode === "type")) return mode;
+  const reason = interrupted();
+  if (reason) return reason;
+  if (mode === undefined) return "stopped";
+  return mode === "view" || mode === "type" ? mode : "denied";
 }
