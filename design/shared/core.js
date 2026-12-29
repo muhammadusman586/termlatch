@@ -1,4 +1,4 @@
-import { narrow, replies, wide } from "./sample.js";
+import { grid, narrow, replies, wide } from "./sample.js";
 
 export const root = document.documentElement;
 const query = new URLSearchParams(location.search);
@@ -7,20 +7,41 @@ export const phone = query.get("device") === "phone";
 export const calm = still || matchMedia("(prefers-reduced-motion: reduce)").matches;
 export const compact = () => innerWidth < 640;
 
-const screens = ["start", "wait", "live", "look", "lost", "ended"];
+const screens = [
+  "start",
+  "connecting",
+  "wait",
+  "denied",
+  "refused",
+  "nolink",
+  "live",
+  "held",
+  "look",
+  "ended",
+  "left",
+  "lost",
+];
+const open = ["live", "held", "look"];
+const real = root.hasAttribute("data-real");
+export const later = query.get("when") === "later";
 const spoken = {
   start: "Start page",
   wait: "Waiting for a yes on your Mac",
   live: "Connected. What you type goes to your Mac",
   look: "Connected, looking only. Nothing you type goes to your Mac",
   lost: "Connection lost",
-  ended: "Disconnected",
+  ended: real ? "The shell ended" : "Disconnected",
+  connecting: "Reaching your Mac",
+  denied: "Your Mac said no",
+  refused: "This link no longer works",
+  nolink: "The link is missing",
+  held: "Looking only. Nothing you type is sent",
+  left: "You disconnected",
 };
 const listeners = [];
 const clock = { wait: 281, lost: 48 };
 let screen = "start";
 let before = "live";
-let asking;
 
 export const current = () => screen;
 export const onScreen = (listener) => listeners.push(listener);
@@ -40,27 +61,31 @@ function say(text) {
 }
 
 export function ask(on) {
-  clearTimeout(asking);
   root.toggleAttribute("data-asking", on);
   for (const node of all("[data-asked]")) node.hidden = !on;
   for (const node of all("[data-unasked]")) node.hidden = on;
   if (!on) return;
   say("Disconnect? You need a new link to come back");
   one("[data-asked] [data-do=leave]")?.focus();
-  if (!still) asking = setTimeout(() => ask(false), 6000);
 }
 
 export function go(next) {
   if (!screens.includes(next)) return;
   const previous = screen;
-  if (next === "lost" && (screen === "live" || screen === "look")) before = screen;
+  if (next === "lost" && open.includes(screen)) before = screen;
   screen = next;
   root.dataset.screen = next;
   root.removeAttribute("data-retrying");
-  for (const node of all("[data-on]"))
-    node.hidden = !node.dataset.on.split(" ").includes(next);
+  for (const node of all("[data-on]")) {
+    const { on, when } = node.dataset;
+    const timely = !when || (when === "later") === later;
+    node.hidden = !timely || !on.split(" ").includes(next);
+  }
   for (const node of all("[data-mode]")) {
-    node.setAttribute("aria-pressed", String(node.dataset.mode === next));
+    node.setAttribute(
+      "aria-pressed",
+      String(node.dataset.mode.split(" ").includes(next)),
+    );
   }
   if (next === "wait") clock.wait = 281;
   if (next === "lost") clock.lost = 48;
@@ -77,7 +102,7 @@ function tick(step) {
     show("wait-left", minutes(clock.wait));
     if (clock.wait === 0) go("ended");
   }
-  if (screen === "lost") {
+  if (screen === "lost" && (later || !real)) {
     clock.lost = Math.max(0, clock.lost - step);
     show("lost-left", String(clock.lost));
     if (clock.lost === 0) go("ended");
@@ -117,13 +142,15 @@ const deeds = {
   look: () => go("look"),
   lost: () => go("lost"),
   start: () => go("start"),
-  deny: () => go("ended"),
+  hold: () => go("held"),
+  blocked: () => terminal.refuse(),
+  deny: () => go(real ? "denied" : "ended"),
   ask: () => ask(true),
   stay: () => {
     ask(false);
     terminal?.focus();
   },
-  leave: () => go("ended"),
+  leave: () => go(real ? "left" : "ended"),
   retry,
   copy,
   theme: () => theme(root.dataset.theme === "dark" ? "light" : "dark"),
@@ -207,18 +234,40 @@ class Terminal {
   }
 
   sync() {
-    const looking = screen !== "live";
-    this.host.setAttribute("aria-readonly", String(looking));
+    this.host.setAttribute("aria-readonly", String(screen !== "live"));
+    if (real) this.fixed(screen === "look");
     this.end();
   }
 
+  fixed(on) {
+    if (on === this.host.hasAttribute("data-grid")) return;
+    this.host.toggleAttribute("data-grid", on);
+    if (!on) return this.host.style.removeProperty("font-size");
+    this.prompt = "~/code/harbor «m|retry-queue» % ";
+    this.log.replaceChildren(...grid.map(paint), this.last);
+    this.draw();
+    this.fit();
+  }
+
   fit() {
+    if (this.host.hasAttribute("data-grid")) return this.fill();
     const style = getComputedStyle(this.host);
     const room = this.host.offsetHeight - this.top - parseFloat(style.paddingBottom);
     if (room <= 0) return;
     const spare = room % parseFloat(style.lineHeight);
     this.host.style.borderTop = `${this.top + spare}px solid transparent`;
     this.end();
+  }
+
+  fill() {
+    const { host, top } = this;
+    host.style.borderTop = `${top}px solid transparent`;
+    host.style.fontSize = "";
+    const style = getComputedStyle(host);
+    const across = (host.clientWidth - 2 * parseFloat(style.paddingLeft)) / (80 * 0.586);
+    const down = (host.offsetHeight - 2 * top) / (24 * 1.31);
+    const best = Math.floor(Math.min(20, across, down) * 2) / 2;
+    host.style.fontSize = `${Math.max(parseFloat(style.fontSize), best)}px`;
   }
 
   end() {
@@ -250,8 +299,12 @@ class Terminal {
     root.removeAttribute("data-refused");
     requestAnimationFrame(() => root.setAttribute("data-refused", ""));
     clearTimeout(this.calming);
-    this.calming = setTimeout(() => root.removeAttribute("data-refused"), 1200);
-    say("Looking only. Nothing was sent");
+    this.calming = setTimeout(() => root.removeAttribute("data-refused"), 4000);
+    say(
+      screen === "look"
+        ? "Your Mac allowed looking only. Nothing was sent"
+        : "Looking only. Nothing was sent",
+    );
   }
 
   type(text) {
@@ -333,10 +386,15 @@ class Terminal {
   }
 
   press(event) {
+    if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "l") {
+      event.preventDefault();
+      one("[data-controls] button:not(:disabled)")?.focus();
+      return;
+    }
     if (event.metaKey || event.altKey) return;
-    if (root.hasAttribute("data-asking") || !["live", "look"].includes(screen)) return;
+    if (root.hasAttribute("data-asking") || !open.includes(screen)) return;
     const { key } = event;
-    if (screen === "look" && key.length > 1 && key !== "Enter") return;
+    if (screen !== "live" && key.length > 1 && key !== "Enter") return;
     const handled =
       key.length === 1 ||
       ["Enter", "Backspace", "Tab", "Escape"].includes(key) ||
@@ -423,9 +481,13 @@ export function boot() {
       else terminal.key(key);
     });
   }
-  theme(query.get("theme") === "light" ? "light" : "dark");
+  const system = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  const wanted = query.get("theme");
+  theme(["dark", "light"].includes(wanted) ? wanted : system);
   go(screens.includes(query.get("screen")) ? query.get("screen") : "start");
   if (query.has("ask")) ask(true);
+  if (query.has("gap")) root.dataset.gap = "";
+  if (query.has("note")) root.dataset.refused = "";
   document.fonts.ready.then(() => {
     terminal.end();
     root.dataset.ready = "";

@@ -97,3 +97,5 @@ export const replies = {
   ],
   "pnpm test": passed,
 };
+
+export const grid = wide.slice(-23);

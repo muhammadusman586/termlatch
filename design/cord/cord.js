@@ -5,6 +5,7 @@ import {
   compact,
   current,
   go,
+  later,
   one,
   onScreen,
   phone,
@@ -25,12 +26,16 @@ let plugged = true;
 let awake = 0;
 let running = false;
 
+const work = ["live", "held", "look", "ended", "left", "lost"];
+const done = ["ended", "left", "lost"];
+const lying = () => !held && (done.includes(current()) || current() === "denied");
+
 const slim = () => compact() || width <= 760;
-const up = () => (slim() && ["live", "look", "lost"].includes(current()) ? -1 : 1);
+const up = () => (slim() && work.includes(current()) ? -1 : 1);
 
 function port() {
   const screen = current();
-  const name = { start: "toy", live: "live", look: "look" }[screen];
+  const name = { start: "toy", live: "live", held: "look", look: "look" }[screen];
   if (!name || (screen === "start" && !plugged)) return;
   const box = one(`[data-port="${name}"]`).getBoundingClientRect();
   const base = app.getBoundingClientRect();
@@ -51,11 +56,36 @@ function free() {
       y: box.bottom - base.top + (slim() ? 58 : 78),
     };
   }
-  if (screen === "lost") {
-    return slim() ? { x: width * 0.5, y: low + 32 } : { x: width * 0.62, y: height - 40 };
+  const beside = { ended: 0.62, left: 0.62, lost: 0.3 }[screen];
+  if (beside) {
+    return slim()
+      ? { x: width * (beside - 0.12), y: low + 32 }
+      : { x: width * beside, y: height - 40 };
   }
-  if (screen === "ended") return { x: width * 0.62, y: height * 0.76 };
-  return { x: width * 0.62, y: height * 0.84 };
+  const [small, wide] = {
+    connecting: [
+      [0.6, 0.6],
+      [0.66, 0.62],
+    ],
+    denied: [
+      [0.5, 0.88],
+      [0.66, 0.84],
+    ],
+    refused: [
+      [0.36, 0.84],
+      [0.44, 0.8],
+    ],
+    nolink: [
+      [0.14, 0.82],
+      [0.08, 0.8],
+    ],
+    start: [
+      [0.62, 0.84],
+      [0.62, 0.84],
+    ],
+  }[screen];
+  const [x, y] = slim() ? small : wide;
+  return { x: width * x, y: height * y };
 }
 
 function anchor() {
@@ -66,14 +96,14 @@ function anchor() {
       ? { x: -40, y: one(".toy").offsetTop + 66 }
       : { x: -60, y: height * 0.725 };
   }
-  if (screen === "wait") return { x: -60, y: height * (slim() ? 0.9 : 0.88) };
-  if (screen === "ended") return { x: -60, y: height * 0.6 };
+  if (!work.includes(screen)) return { x: -60, y: height * (slim() ? 0.9 : 0.88) };
   return slim() ? { x: -30, y: low + 22 } : { x: -50, y: height - 40 };
 }
 
 function slack() {
   const screen = current();
-  if (screen === "wait" || screen === "ended") return 1.12;
+  if (["connecting", "wait"].includes(screen)) return 1.12;
+  if (screen === "denied") return 1.03;
   if (screen === "start") return slim() ? 0.99 : 1.04;
   return 0.97;
 }
@@ -101,8 +131,7 @@ function step() {
   const from = anchor();
   const goal = held ?? port() ?? free();
   const last = count - 1;
-  const work = ["live", "look", "lost"].includes(current());
-  const pull = work ? 0.03 : 0.2;
+  const pull = work.includes(current()) ? 0.03 : 0.2;
   for (const node of rope) {
     const x = node.x + (node.x - node.px) * 0.93;
     const y = node.y + (node.y - node.py) * 0.93 + pull;
@@ -120,7 +149,7 @@ function step() {
   const pinned = () => {
     Object.assign(rope[0], from);
     Object.assign(end, hold);
-    const flat = current() === "lost" && !held;
+    const flat = lying();
     Object.assign(rope[last - 1], {
       x: hold.x - (flat ? rest : 0),
       y: hold.y + (flat ? 0 : up() * rest * 0.9),
@@ -196,10 +225,10 @@ function shade(depth) {
 
 function sizes() {
   const screen = current();
-  const work = ["live", "look", "lost"].includes(screen);
+  const busy = work.includes(screen);
   if (slim())
-    return work ? { tube: 6, wide: 10, gap: 8.4 } : { tube: 8.5, wide: 17, gap: 11.5 };
-  return work ? { tube: 8.5, wide: 15, gap: 11.6 } : { tube: 13.5, wide: 30, gap: 18 };
+    return busy ? { tube: 6, wide: 10, gap: 8.4 } : { tube: 8.5, wide: 17, gap: 11.5 };
+  return busy ? { tube: 8.5, wide: 15, gap: 11.6 } : { tube: 13.5, wide: 30, gap: 18 };
 }
 
 function drawCord() {
@@ -278,8 +307,8 @@ function drawPlug() {
   const lean = Math.atan2(tail.x - end.x, up() * (tail.y - end.y)) * 0.5;
   pen.save();
   pen.translate(end.x, end.y);
-  pen.scale(scale, scale * (current() === "lost" ? 1 : up()));
-  const flat = current() === "lost" && !held;
+  pen.scale(scale, scale * (lying() ? 1 : up()));
+  const flat = lying();
   pen.rotate(flat ? 1.5 : port() && !held ? 0 : -lean);
   const metal = pen.createLinearGradient(-8, 0, 8, 0);
   [
@@ -374,8 +403,15 @@ function nearest(place) {
     .sort((a, b) => a.far - b.far)[0];
 }
 
+function grabbable() {
+  const screen = current();
+  return (
+    ["start", "live", "held", "look"].includes(screen) || (screen === "lost" && later)
+  );
+}
+
 grab.addEventListener("pointerdown", (event) => {
-  if (!["start", "live", "look", "lost"].includes(current())) return;
+  if (!grabbable()) return;
   event.preventDefault();
   grab.setPointerCapture(event.pointerId);
   held = spot(event);
@@ -398,7 +434,10 @@ grab.addEventListener("pointerdown", (event) => {
       if (target.far > 95) {
         if (screen !== "lost") ask(true);
       } else if (screen === "lost") one("[data-do=retry]").click();
-      else go(target.name);
+      else if (target.name === "live") {
+        if (screen === "look") one(".jack[data-mode=live]").click();
+        else go("live");
+      } else if (screen === "live") go("held");
     }
     wake();
   };
@@ -414,7 +453,13 @@ onScreen((next, previous) => {
     plugged = true;
     root.dataset.toy = "in";
   }
-  const work = ["live", "look", "lost"];
+  const [look, type] = document.querySelectorAll(".jack");
+  look.disabled = type.disabled = done.includes(next) && !(next === "lost" && later);
+  look.dataset.do = next === "live" ? "hold" : "none";
+  type.dataset.do = next === "look" ? "blocked" : "live";
+  type.setAttribute("aria-disabled", String(next === "look"));
+  grab.hidden = !grabbable();
+  root.dataset.when = later ? "later" : "now";
   if (!rope.length || !(work.includes(next) && work.includes(previous))) lay();
   else measure();
   wake();

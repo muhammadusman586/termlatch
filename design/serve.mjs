@@ -14,6 +14,17 @@ const types = {
   ".woff2": "font/woff2",
 };
 
+const policy = [
+  "default-src 'none'",
+  "base-uri 'none'",
+  "frame-ancestors 'self'",
+  "form-action 'none'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "font-src 'self'",
+  "img-src 'self'",
+].join("; ");
+
 createServer(async (request, response) => {
   try {
     const { pathname } = new URL(request.url, "http://127.0.0.1");
@@ -23,6 +34,7 @@ createServer(async (request, response) => {
     const type = types[extname(path)];
     if (!type) throw new Error("unknown type");
     const body = await readFile(path);
+    if (pathname === "/cord/") response.setHeader("content-security-policy", policy);
     response.writeHead(200, { "content-type": type, "cache-control": "no-store" });
     response.end(body);
   } catch {

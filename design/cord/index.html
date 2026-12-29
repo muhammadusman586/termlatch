@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="light" data-screen="start">
+<html lang="en" data-theme="light" data-screen="start" data-real>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -49,40 +49,121 @@
           </div>
           <div>
             <dt>Answer your Mac</dt>
-            <dd>Allow typing or looking only. Just pressing Enter means no.</dd>
+            <dd>Allow typing or looking only. Just pressing Return means no.</dd>
           </div>
         </dl>
       </section>
 
-      <section class="wait" data-on="wait">
+      <section class="wait" data-on="connecting wait denied refused nolink">
         <div class="words">
-          <h1>Almost plugged in.</h1>
-          <p>Your Mac wants to know if <b>iPhone, Safari</b> is you. Answer there.</p>
-          <p class="left">
-            <span><b data-bind="wait-left">4:41</b> until the link stops working</span>
-            <button type="button" data-do="start">Cancel</button>
-          </p>
+          <div data-on="connecting">
+            <h1>Reaching your Mac.</h1>
+            <p>
+              If this takes more than a few seconds, check that the command is still
+              running.
+            </p>
+          </div>
+          <div data-on="wait" data-when="now">
+            <h1>Almost plugged in.</h1>
+            <p>
+              Answer in the terminal window where you ran the command. This page opens by
+              itself.
+            </p>
+            <p>No answer within a minute counts as no.</p>
+          </div>
+          <div data-on="wait" data-when="later">
+            <h1>Almost plugged in.</h1>
+            <p>Your Mac wants to know if <b>iPhone, Safari</b> is you. Answer there.</p>
+            <p class="left">
+              <span><b data-bind="wait-left">4:41</b> until the link stops working</span>
+              <button type="button" data-do="start">Cancel</button>
+            </p>
+          </div>
+          <div data-on="denied">
+            <h1>Your Mac said no.</h1>
+            <p>
+              Someone answered no, or nobody answered within a minute. No shell was
+              opened.
+            </p>
+          </div>
+          <div data-on="refused">
+            <h1>This link no longer works.</h1>
+            <p>
+              It was used already, it is more than five minutes old, or the command has
+              stopped.
+            </p>
+          </div>
+          <div data-on="nolink">
+            <h1>The link is missing.</h1>
+            <p>
+              Open the full link your Mac printed. Reloading this page drops it, because
+              each link works once.
+            </p>
+          </div>
         </div>
-        <div class="mac">
+        <div class="mac" data-on="wait denied refused nolink">
           <span class="port" data-port="wait"></span>
-          <p>Your Mac is showing</p>
-          <div>iPhone, Safari wants a new shell here.</div>
-          <div class="answers">
-            <button type="button" data-do="live">
-              <kbd>t</kbd><span>let it type</span>
-            </button>
-            <button type="button" data-do="look">
-              <kbd>v</kbd><span>look only</span>
-            </button>
-            <button type="button" data-do="deny"><kbd>↵</kbd><span>no</span></button>
+          <div data-on="wait">
+            <p>Your Mac is asking</p>
+            <div data-on="wait" data-when="now">
+              Allow access to a new shell? Enter view or type (default deny after 60s):
+            </div>
+            <div data-on="wait" data-when="later">
+              iPhone, Safari wants a new shell here.
+            </div>
+            <div class="answers">
+              <button type="button" data-do="live">
+                <kbd>type</kbd><span>let it type</span>
+              </button>
+              <button type="button" data-do="look">
+                <kbd>view</kbd><span>look only</span>
+              </button>
+              <button type="button" data-do="deny">
+                <kbd>return</kbd><span>no</span>
+              </button>
+            </div>
+          </div>
+          <div class="next" data-on="denied refused">
+            <p>To try again</p>
+            <div>Run the command again on your Mac, then open the new link.</div>
+          </div>
+          <div class="next" data-on="nolink">
+            <p>To open a terminal</p>
+            <div>Run the command on your Mac, then open the link it prints.</div>
           </div>
         </div>
       </section>
 
-      <section class="work" data-on="live look lost">
+      <section class="work" data-on="live held look ended left lost">
         <div class="deck">
           <div class="term"></div>
-          <div class="gone" data-on="lost">
+          <div class="gone" data-on="ended">
+            <div>
+              <h2>The shell ended.</h2>
+              <p>
+                It exited with code 0. Run the command again on your Mac for a new one.
+              </p>
+            </div>
+          </div>
+          <div class="gone" data-on="left">
+            <div>
+              <h2>You unplugged.</h2>
+              <p>
+                That stopped the command too. Run it again on your Mac when you want back
+                in.
+              </p>
+            </div>
+          </div>
+          <div class="gone" data-on="lost" data-when="now">
+            <div>
+              <h2>The cord came out.</h2>
+              <p>
+                Connection lost. This terminal is no longer live. Run the command again on
+                your Mac for a new link.
+              </p>
+            </div>
+          </div>
+          <div class="gone" data-on="lost" data-when="later">
             <div>
               <h2>The cord came out.</h2>
               <p>
@@ -95,19 +176,31 @@
               ><span class="busy">Reconnecting…</span>
             </button>
           </div>
-          <div class="lip">
+          <p class="note gap">
+            Too much output to keep, so a reload cannot bring it back.
+          </p>
+          <p class="note" data-on="look">
+            Your Mac allowed looking only. Run the command again to choose typing.
+          </p>
+          <p class="note" data-on="held">Nothing was sent. Plug into Type first.</p>
+          <div class="lip" data-controls>
             <strong class="mood">
-              <span data-on="live">Typing</span>
-              <span data-on="look">Looking only</span>
-              <span data-on="lost">Not connected</span>
+              <span data-asked hidden>This stops the shell</span>
+              <span data-unasked>
+                <span data-on="live">Typing</span>
+                <span data-on="held look">Looking only</span>
+                <span data-on="ended">Shell ended</span>
+                <span data-on="left">Unplugged</span>
+                <span data-on="lost">Not connected</span>
+              </span>
             </strong>
-            <button type="button" class="jack" data-do="look" data-mode="look">
+            <button type="button" class="jack" data-do="hold" data-mode="held look">
               <span class="port" data-port="look"></span>Look
             </button>
             <button type="button" class="jack" data-do="live" data-mode="live">
               <span class="port" data-port="live"></span>Type
             </button>
-            <div class="end" data-on="live look">
+            <div class="end" data-on="live held look">
               <button type="button" data-unasked data-do="ask">Disconnect</button>
               <span data-asked hidden>
                 <button type="button" class="big" data-do="leave">Disconnect</button>
@@ -125,15 +218,6 @@
           <button type="button" data-key="ArrowUp" aria-label="Up">↑</button>
           <button type="button" data-key="ArrowRight" aria-label="Right">→</button>
         </div>
-      </section>
-
-      <section class="ended" data-on="ended">
-        <h1>Unplugged.</h1>
-        <p>
-          You are disconnected. To come back, run <code>termlatch</code> on your Mac
-          again.
-        </p>
-        <button type="button" class="big" data-do="start">Back to start</button>
       </section>
 
       <div class="grab" aria-hidden="true"></div>
