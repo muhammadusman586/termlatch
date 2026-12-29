@@ -1,0 +1,1270 @@
+@font-face {
+  font-family: "Rounded";
+  src: url("/fonts/rounded-800.woff2") format("woff2");
+  font-weight: 800;
+  font-display: block;
+}
+@font-face {
+  font-family: "Rounded";
+  src: url("/fonts/rounded-700.woff2") format("woff2");
+  font-weight: 700;
+}
+@font-face {
+  font-family: "Termlatch Mono";
+  src: url("/fonts/termlatch-mono.woff2") format("woff2");
+  font-weight: 400 700;
+}
+:root {
+  color-scheme: light dark;
+  --field: light-dark(#c9b9fb, #3a2569);
+  --field-low: light-dark(#b6a2f4, #2c1a54);
+  --ink: light-dark(#1f1038, #f3edff);
+  --deck: light-dark(#20123a, #160b2a);
+  --lip: light-dark(#2f1d52, #24143f);
+  --lip-top: light-dark(#4a3377, #55407f);
+  --text: #ece6fb;
+  --dim: #a695cf;
+  --cap: light-dark(#f5f0ff, #5a4391);
+  --cap-side: light-dark(#9a86d8, #22123f);
+  --cap-ink: light-dark(#1f1038, #f8f4ff);
+  --hot: #ff4d1f;
+  --hot-ink: #1f0a02;
+}
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+}
+html {
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  position: relative;
+  overflow-x: clip;
+  background:
+    linear-gradient(var(--field), var(--field-low)) 0 0 / 100% 200svh no-repeat,
+    var(--field-low);
+  color: var(--ink);
+  font:
+    700 18px/1.45 "Rounded",
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  padding: 0;
+}
+button {
+  cursor: pointer;
+}
+h1,
+h2 {
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 0.92;
+}
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+.deck :focus-visible {
+  outline-color: #f3edff;
+}
+[hidden] {
+  display: none !important;
+}
+.skip {
+  position: absolute;
+  z-index: 9;
+  left: 16px;
+  top: -80px;
+  padding: 12px 18px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--field);
+}
+.skip:focus {
+  top: 16px;
+}
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.cord {
+  position: absolute;
+  z-index: 0;
+  left: 0;
+  top: 0;
+  overflow-anchor: none;
+  pointer-events: none;
+}
+main > * {
+  position: relative;
+}
+.grab {
+  position: absolute;
+  z-index: 5;
+  left: 0;
+  top: 0;
+  width: 84px;
+  height: 84px;
+  margin: -42px 0 0 -42px;
+  overflow-anchor: none;
+  cursor: grab;
+  touch-action: none;
+}
+.grab:active {
+  cursor: grabbing;
+}
+.big {
+  min-height: 56px;
+  padding: 0 26px 3px;
+  border-radius: 18px;
+  background: var(--hot);
+  color: var(--hot-ink);
+  font-size: 20px;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow:
+    inset 0 2px 0 #ffffff59,
+    inset 0 -5px 0 #0000002e,
+    0 14px 24px -12px #1f103880;
+  transition: transform 0.4s cubic-bezier(0.2, 1.6, 0.3, 1);
+}
+.big:active {
+  transform: translateY(3px);
+  transition-duration: 0.08s;
+}
+
+.deck {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border-radius: 26px;
+  background: var(--deck);
+  color: var(--text);
+  box-shadow: 0 34px 60px -34px #1f1038b3;
+}
+.lip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex: none;
+  height: 52px;
+  padding: 0 24px;
+  background: var(--lip);
+  font-size: 17px;
+}
+.lip b {
+  font-weight: 800;
+}
+.lip span {
+  color: var(--dim);
+}
+.port {
+  position: absolute;
+  width: 40px;
+  height: 13px;
+  margin-left: -20px;
+  background: linear-gradient(90deg, #6a6474, #f4f1fa 32%, #b9b3c6 55%, #57515f);
+}
+.port::after {
+  content: "";
+  position: absolute;
+  inset: 5px 11px 2px;
+  border-radius: 3px;
+  background: #140a24;
+}
+
+.shell {
+  overflow: auto;
+  overscroll-behavior: auto;
+  font:
+    400 17px/1.5 "Termlatch Mono",
+    Menlo,
+    monospace;
+  scrollbar-width: thin;
+  scrollbar-color: var(--lip-top) transparent;
+}
+.log {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.shell form {
+  display: flex;
+}
+.shell label {
+  flex: none;
+  color: var(--dim);
+  white-space: pre;
+}
+.shell input {
+  flex: 1;
+  min-width: 0;
+  outline: 0;
+  caret-color: var(--hot);
+}
+.dim {
+  color: var(--dim);
+}
+.green {
+  color: #86e3b1;
+}
+.red {
+  color: #ff9a8a;
+}
+.violet {
+  color: #d3b6ff;
+}
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.keys button {
+  min-height: 44px;
+  padding: 0 16px 4px;
+  border-radius: 11px;
+  background: var(--cap);
+  color: var(--cap-ink);
+  font:
+    400 15px/1 "Termlatch Mono",
+    Menlo,
+    monospace;
+  box-shadow:
+    inset 0 1px 0 #ffffff80,
+    inset 0 -4px 0 var(--cap-side);
+}
+.keys button:active {
+  transform: translateY(2px);
+}
+
+.far {
+  height: max(100svh, 640px);
+  padding: 4.2vh 4vw;
+}
+.over {
+  display: block;
+  font-size: min(9.4vw, 19vh);
+}
+.word {
+  position: absolute;
+  left: 9vw;
+  top: calc(4.2vh + min(9.4vw, 19vh) + 3vh);
+  width: min(80vw, 132vh);
+  aspect-ratio: 640 / 200;
+  font-size: min(24vw, 40vh);
+}
+.drawn .word {
+  color: transparent;
+  user-select: none;
+}
+.far p {
+  position: absolute;
+  left: 4vw;
+  bottom: 5vh;
+  max-width: 22em;
+  font-size: 20px;
+}
+.far p b {
+  font-weight: 800;
+}
+.pull {
+  position: absolute;
+  right: 4vw;
+  bottom: 5vh;
+}
+
+.here {
+  display: flex;
+  flex-direction: column;
+  min-height: max(100svh, 700px);
+  padding: 9vh 14px 14px;
+}
+.here h2 {
+  padding: 0 calc(4vw - 14px);
+  font-size: min(9.4vw, 17vh);
+}
+.here h2 span {
+  display: block;
+}
+.here .deck {
+  flex: 1;
+  min-height: 420px;
+  margin-top: 6vh;
+}
+.here .lip {
+  border-radius: 26px 26px 0 0;
+  border-bottom: 1px solid var(--lip-top);
+}
+.here .port {
+  z-index: 1;
+  left: 74%;
+  top: -7px;
+  border-radius: 5px 5px 2px 2px;
+}
+.here .port::after {
+  inset: 2px 11px 5px;
+}
+.glass {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 18px;
+  min-height: 0;
+  padding: 22px 28px 26px;
+}
+.glass > * {
+  transition: opacity 0.5s 0.1s;
+}
+.here .shell {
+  flex: 1 1 0;
+}
+.deck:not([data-awake]) .glass > * {
+  opacity: 0;
+}
+.deck:not([data-awake]) .keys {
+  visibility: hidden;
+}
+i.port,
+i.lane,
+i.spiral {
+  display: block;
+}
+main p {
+  text-wrap: pretty;
+}
+.note {
+  max-width: 24em;
+  font-size: 20px;
+}
+
+.hold {
+  display: grid;
+  grid-template: auto auto auto / minmax(0, 1fr) minmax(270px, 22vw);
+  column-gap: 13vw;
+  padding: 15vh 4vw 12vh;
+}
+.hold h2 {
+  grid-column: 1 / -1;
+  margin-bottom: 8vh;
+  font-size: 7.7vw;
+  white-space: nowrap;
+}
+.slab {
+  position: relative;
+  grid-area: 2 / 2;
+  align-self: start;
+  border-radius: 34px;
+  background: var(--deck);
+  color: var(--text);
+  box-shadow: 0 34px 60px -34px #1f1038b3;
+}
+.slab .lip {
+  border-radius: 34px 34px 0 0;
+}
+.slab p {
+  padding: 26px 24px 14px;
+  font-size: 20px;
+}
+.caps {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 7px;
+  padding: 0 20px 34px;
+}
+.caps b,
+.wells b {
+  display: grid;
+  place-items: center;
+  border-radius: 13px;
+  background: var(--cap);
+  color: var(--cap-ink);
+  font: 800 44px/1 "Rounded";
+}
+.caps b {
+  height: 84px;
+  padding-bottom: 6px;
+  box-shadow:
+    inset 0 2px 0 #ffffff80,
+    inset 0 -6px 0 var(--cap-side);
+}
+.slab .port {
+  left: 50%;
+  bottom: -7px;
+  border-radius: 2px 2px 5px 5px;
+}
+.hold:not([data-match]) .slab .port {
+  background: linear-gradient(90deg, #4c4656, #a9a3b6 32%, #837c90 55%, #3e3847);
+}
+.hold:not([data-match]) .slab .port::after {
+  inset: 5px 7px 5px;
+  background: #3e3847;
+}
+.panel {
+  position: relative;
+  grid-area: 2 / 1;
+  border-radius: 26px;
+  background: var(--deck);
+  color: var(--text);
+  box-shadow: 0 34px 60px -34px #1f1038b3;
+}
+.panel > .lip {
+  border-radius: 26px 26px 0 0;
+  border-bottom: 1px solid var(--lip-top);
+}
+.panel > .port {
+  top: 50%;
+  right: -7px;
+  width: 13px;
+  height: 40px;
+  margin: -20px 0 0;
+  border-radius: 2px 5px 5px 2px;
+  background: linear-gradient(#6a6474, #f4f1fa 32%, #b9b3c6 55%, #57515f);
+}
+.panel > .port::after {
+  inset: 11px 2px 11px 5px;
+}
+.wells {
+  position: relative;
+  padding: 24px 28px 0;
+}
+.wells label {
+  font:
+    400 18px/1.5 "Termlatch Mono",
+    Menlo,
+    monospace;
+}
+.wells input {
+  position: absolute;
+  z-index: 1;
+  inset: 56px 28px 0;
+  width: calc(100% - 56px);
+  opacity: 0;
+  cursor: text;
+  font-size: 40px;
+}
+.wells > div {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1.1vw;
+  margin-top: 8px;
+}
+.wells b {
+  height: clamp(120px, 16vw, 27vh);
+  border-radius: 22px;
+  background: #00000059;
+  color: transparent;
+  font-size: clamp(76px, 11.6vw, 20vh);
+  box-shadow: inset 0 5px 0 #0000004d;
+}
+.wells b:not(:empty) {
+  padding-bottom: 14px;
+  background: var(--cap);
+  color: var(--cap-ink);
+  box-shadow:
+    inset 0 2px 0 #ffffff80,
+    inset 0 -12px 0 var(--cap-side);
+}
+.wells input:focus + div b[data-next] {
+  outline: 3px solid #f3edff;
+  outline-offset: -3px;
+}
+.wells input:focus:read-only + div {
+  outline: 3px solid #f3edff;
+  outline-offset: 6px;
+  border-radius: 20px;
+}
+[data-state="wrong"] .wells > div {
+  animation: no 0.36s;
+}
+.foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 98px;
+  padding: 18px 28px 22px;
+}
+.foot .says {
+  max-width: 27em;
+}
+.foot button {
+  white-space: nowrap;
+}
+.hold > .note {
+  grid-area: 3 / 1;
+  margin-top: 6vh;
+  max-width: 33em;
+}
+@keyframes no {
+  25% {
+    transform: translateX(-9px);
+  }
+  50% {
+    transform: translateX(8px);
+  }
+  75% {
+    transform: translateX(-5px);
+  }
+}
+
+.modes {
+  display: flex;
+  flex-direction: column;
+  min-height: max(100svh, 700px);
+  padding: 11vh 4vw 7vh;
+}
+.words {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-top: 4vh;
+}
+.words button {
+  position: relative;
+  justify-self: start;
+  padding: 0 0.04em 0.24em;
+  font-size: min(19.4vw, 42vh);
+  font-weight: 800;
+  letter-spacing: -0.05em;
+  line-height: 0.9;
+  opacity: 0.62;
+  transition: opacity 0.3s;
+}
+.words button:last-child {
+  justify-self: end;
+}
+.words button[aria-pressed="true"],
+.words button:hover {
+  opacity: 1;
+}
+.words .port {
+  left: 50%;
+  bottom: 0;
+  border-radius: 2px 2px 5px 5px;
+}
+.bar {
+  position: relative;
+  align-self: end;
+  width: min(100%, 760px);
+  margin-top: auto;
+  border-radius: 24px;
+  background: var(--deck);
+  color: var(--text);
+  padding: 20px 24px;
+  font:
+    400 18px/1.5 "Termlatch Mono",
+    Menlo,
+    monospace;
+  box-shadow: 0 34px 60px -34px #1f1038b3;
+}
+.bar form {
+  display: flex;
+}
+.bar label {
+  color: var(--dim);
+  white-space: pre;
+}
+.bar input {
+  flex: 1;
+  min-width: 0;
+  outline: 0;
+  caret-color: var(--hot);
+}
+.bar:has(input:focus-visible) {
+  outline: 3px solid var(--ink);
+  outline-offset: 4px;
+}
+.modes[data-mode="look"] .bar input {
+  caret-color: transparent;
+}
+.tag {
+  color: var(--dim);
+  font: 700 16px/27px "Rounded";
+}
+.bar output {
+  display: block;
+  min-height: 27px;
+}
+.bar .keys {
+  margin-top: 14px;
+}
+.bar.no {
+  animation: no 0.36s;
+}
+.bar :focus-visible {
+  outline-color: #f3edff;
+}
+.bar input:focus-visible {
+  outline: 0;
+}
+
+.drawn .inside {
+  height: 330svh;
+}
+.frame {
+  --open: 1;
+  position: sticky;
+  top: 0;
+  height: 100svh;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--deck) calc(var(--open) * 100%), transparent);
+}
+.frame canvas {
+  color: var(--deck);
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.core {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 0 14vw 7vh;
+  color: var(--text);
+  opacity: calc((var(--open) - 0.55) * 2.6);
+}
+.core h2 {
+  font-size: min(12.6vw, 25vh);
+  letter-spacing: -0.055em;
+  line-height: 0.88;
+}
+.core h2 span {
+  display: block;
+  white-space: nowrap;
+}
+.core p {
+  max-width: 31em;
+  margin-top: 4vh;
+  font-size: 22px;
+}
+.core .small {
+  max-width: 43em;
+  margin-top: 2vh;
+  font-size: 17px;
+}
+
+.out {
+  padding: 8vh 14px 0;
+  color: var(--text);
+}
+.out::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -1px 0 0;
+  border-radius: 0 0 64px 64px;
+  background: var(--deck);
+}
+.band {
+  position: relative;
+  border-radius: 26px;
+  background: light-dark(#2f1d52, #24143f);
+}
+.band .lip {
+  border-radius: 26px 26px 0 0;
+  background: none;
+}
+.run {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 24px 34px;
+  font:
+    400 20px/1.4 "Termlatch Mono",
+    Menlo,
+    monospace;
+}
+.count {
+  font-size: min(10vw, 19vh);
+  letter-spacing: -0.06em;
+  line-height: 1.05;
+  white-space: nowrap;
+}
+[data-cut] .run {
+  color: var(--dim);
+}
+.band .port {
+  left: 62%;
+  bottom: -7px;
+  border-radius: 2px 2px 5px 5px;
+}
+.ground {
+  height: 27vh;
+  min-height: 210px;
+}
+.stop {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5vw;
+  padding: 26px 4vw 9vh;
+}
+.stop h2 {
+  font-size: min(9vw, 16vh);
+}
+.stop h2 span {
+  display: block;
+  white-space: nowrap;
+}
+.stop .says {
+  max-width: 24em;
+  min-height: 3em;
+  margin: 30px 0 22px;
+  font-size: 20px;
+}
+.stop > div {
+  min-height: calc(min(18vw, 32vh) + 186px);
+}
+.cap {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  width: min(28vw, 42vh);
+  height: min(26vw, 38vh);
+  padding: 2.4vw 2.6vw 4.4vw;
+  border-radius: 44px;
+  background: var(--cap);
+  color: var(--cap-ink);
+  text-align: left;
+  font-weight: 800;
+  line-height: 0.9;
+  box-shadow:
+    inset 0 4px 0 #ffffff80,
+    inset 0 -30px 0 var(--cap-side),
+    0 50px 60px -30px #000000b3;
+  transition:
+    transform 0.4s cubic-bezier(0.2, 1.6, 0.3, 1),
+    box-shadow 0.25s;
+}
+.cap span:first-child {
+  font-size: min(3vw, 5vh);
+}
+.cap span:last-child {
+  font-size: min(12vw, 17vh);
+  letter-spacing: -0.05em;
+}
+.cap:active,
+.cap:disabled {
+  transform: translateY(20px);
+  box-shadow:
+    inset 0 4px 0 #ffffff80,
+    inset 0 -10px 0 var(--cap-side),
+    0 16px 26px -14px #000000b3;
+}
+.cap:disabled {
+  cursor: default;
+}
+.out :focus-visible {
+  outline-color: #f3edff;
+}
+
+.stands {
+  padding: 20vh 4vw 0 17vw;
+}
+.stands h2 {
+  margin-left: -1vw;
+  font-size: min(7vw, 15vh);
+}
+.stands h2 span {
+  display: block;
+}
+.stands h3 {
+  margin-top: 9vh;
+  font-size: 20px;
+  font-weight: 700;
+}
+.stands ul {
+  padding: 0;
+  list-style: none;
+}
+.stands li {
+  padding: 0.24em 0;
+  font-size: min(3.8vw, 9vh);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+.stands > p {
+  margin-top: 8vh;
+  font-size: 20px;
+}
+
+.made {
+  padding: 24vh 4vw 0;
+}
+.made h2 {
+  margin-bottom: 9vh;
+  font-size: 20px;
+  letter-spacing: 0;
+  line-height: 1.45;
+}
+.made > p {
+  max-width: 13em;
+  font-size: min(6.2vw, 13vh);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1;
+}
+.made > p:nth-of-type(2) {
+  margin: 0 5vw 0 auto;
+  text-align: right;
+}
+.made > p:nth-of-type(3) {
+  margin-left: 7.5vw;
+}
+.lane {
+  height: 210px;
+}
+.made .small {
+  max-width: 24em;
+  font-size: 20px;
+}
+.made .small a {
+  display: inline-block;
+  margin-top: 16px;
+  color: inherit;
+}
+
+.end {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4vw;
+  padding: 16vh 7vw 12vh 4vw;
+}
+.end h2 {
+  margin-bottom: 40px;
+  font-size: min(8.4vw, 17vh);
+}
+.end h2 span {
+  display: block;
+  white-space: nowrap;
+}
+.spiral {
+  width: min(33vw, 62vh);
+  aspect-ratio: 1;
+}
+footer {
+  position: relative;
+  padding: 0 4vw 34px;
+}
+
+@media (max-width: 760px) {
+  body {
+    font-size: 17px;
+  }
+  .shell {
+    font-size: 16px;
+  }
+  .lip {
+    height: 46px;
+    padding: 0 18px;
+    font-size: 15px;
+  }
+  .far {
+    height: max(100svh, 600px);
+    padding: 34px 20px;
+  }
+  .over {
+    font-size: min(20vw, 13vh);
+  }
+  .word {
+    left: 10px;
+    top: calc(34px + 1.84 * min(20vw, 13vh) + 26px);
+    width: calc(100vw - 34px);
+    height: max(21vh, 130px);
+    aspect-ratio: auto;
+    font-size: 30vw;
+  }
+  .far p {
+    left: 20px;
+    right: 92px;
+    text-wrap: balance;
+    bottom: 108px;
+    font-size: 18px;
+  }
+  .pull {
+    left: 20px;
+    right: 20px;
+    bottom: 28px;
+  }
+  .here {
+    min-height: max(100svh, 620px);
+    padding: 64px 8px 8px;
+  }
+  .here h2 {
+    padding: 0 12px;
+    font-size: min(16.4vw, 13vh);
+    max-width: 4.6em;
+  }
+  .here .port {
+    left: 88%;
+  }
+  .here .deck {
+    margin-top: 96px;
+    min-height: 400px;
+  }
+  .glass {
+    padding: 16px;
+  }
+  .keys {
+    gap: 8px;
+  }
+  .keys button {
+    padding: 0 12px 4px;
+  }
+  .note {
+    font-size: 17px;
+  }
+  .hold {
+    display: block;
+    padding: 96px 8px 56px;
+  }
+  .hold h2 {
+    margin: 0 12px 34px;
+    font-size: 17.4vw;
+    white-space: normal;
+  }
+  .slab {
+    width: 246px;
+    margin-left: 12px;
+  }
+  .slab p {
+    padding: 18px 20px 12px;
+    font-size: 17px;
+  }
+  .caps {
+    padding: 0 16px 26px;
+  }
+  .caps b {
+    height: 66px;
+    font-size: 36px;
+  }
+  .panel {
+    margin-top: 190px;
+  }
+  .panel > .port {
+    top: -7px;
+    right: auto;
+    left: 80%;
+    width: 40px;
+    height: 13px;
+    margin: 0 0 0 -20px;
+    border-radius: 5px 5px 2px 2px;
+    background: linear-gradient(90deg, #6a6474, #f4f1fa 32%, #b9b3c6 55%, #57515f);
+  }
+  .panel > .port::after {
+    inset: 2px 11px 5px;
+  }
+  .wells {
+    padding: 16px 16px 0;
+  }
+  .wells input {
+    inset: 44px 16px 0;
+    width: calc(100% - 32px);
+  }
+  .wells > div {
+    gap: 8px;
+  }
+  .wells b {
+    height: 124px;
+    border-radius: 16px;
+    font-size: 84px;
+  }
+  .foot {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 14px;
+    min-height: 168px;
+    padding: 16px;
+  }
+  .hold > .note {
+    margin: 30px 12px 0;
+  }
+  .modes {
+    min-height: 0;
+    padding: 84px 20px 60px;
+  }
+  .words {
+    margin-top: 60px;
+  }
+  .words button {
+    padding-bottom: 0.36em;
+    font-size: 19.6vw;
+  }
+  .bar {
+    width: auto;
+    align-self: stretch;
+    margin: 190px -12px 0;
+    padding: 16px;
+    font-size: 16px;
+  }
+  .tag {
+    position: absolute;
+    right: 16px;
+    bottom: 26px;
+    font-size: 15px;
+  }
+  .drawn .inside {
+    height: 280svh;
+  }
+  .core {
+    padding: 0 30px 5vh 48px;
+  }
+  .core h2 {
+    font-size: min(16vw, 13vh);
+    line-height: 0.92;
+  }
+  .core p {
+    margin-top: 3vh;
+    font-size: 17px;
+  }
+  .core .small {
+    margin-top: 2vh;
+    font-size: 15px;
+  }
+  .out {
+    padding: 34px 8px 0;
+  }
+  .out::before {
+    border-radius: 0 0 40px 40px;
+  }
+  .run {
+    padding: 4px 18px 26px;
+    font-size: 16px;
+  }
+  .count {
+    font-size: 14.6vw;
+  }
+  .band .port {
+    left: 72%;
+  }
+  .ground {
+    height: 210px;
+    min-height: 0;
+  }
+  .stop {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 34px;
+    padding: 48px 12px 64px;
+  }
+  .stop h2 {
+    font-size: 15.4vw;
+  }
+  .stop .says {
+    margin: 20px 0 0;
+    font-size: 17px;
+  }
+  .stop > div {
+    display: contents;
+  }
+  .stop h2,
+  .stop .says {
+    order: 0;
+  }
+  .stop .says {
+    margin-top: -14px;
+  }
+  .cap {
+    order: 1;
+    width: 100%;
+    height: 210px;
+    padding: 22px 24px 40px;
+    border-radius: 34px;
+    box-shadow:
+      inset 0 3px 0 #ffffff80,
+      inset 0 -20px 0 var(--cap-side),
+      0 30px 40px -20px #000000b3;
+  }
+  .cap span:first-child {
+    font-size: 26px;
+  }
+  .cap span:last-child {
+    font-size: 104px;
+  }
+  .again {
+    order: 2;
+  }
+  .stands {
+    padding: 110px 20px 0 76px;
+  }
+  .stands h2 {
+    margin-left: -2px;
+    font-size: 12.4vw;
+  }
+  .stands h3 {
+    margin-top: 48px;
+    font-size: 17px;
+  }
+  .stands li {
+    padding: 0.3em 0;
+    font-size: 26px;
+    line-height: 1.15;
+  }
+  .stands > p {
+    margin-top: 48px;
+    font-size: 17px;
+  }
+  .made {
+    padding: 130px 20px 0;
+  }
+  .made h2 {
+    margin-bottom: 40px;
+    font-size: 17px;
+  }
+  .made > p {
+    max-width: 7.6em;
+    font-size: 10.2vw;
+    line-height: 1.04;
+  }
+  .made > p:nth-of-type(2) {
+    margin: 0;
+    text-align: left;
+  }
+  .made > p:nth-of-type(3) {
+    margin-left: 42px;
+  }
+  .lane {
+    height: 130px;
+  }
+  .made .small {
+    max-width: 15em;
+    font-size: 17px;
+  }
+  .end {
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 56px;
+    padding: 60px 20px 56px;
+  }
+  .end h2 {
+    margin-bottom: 28px;
+    font-size: 12.6vw;
+  }
+  .end .big {
+    width: 100%;
+  }
+  .spiral {
+    align-self: center;
+    width: 280px;
+  }
+  footer {
+    padding: 0 20px 28px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+  .drawn .inside {
+    height: auto;
+  }
+  .frame {
+    position: relative;
+    height: max(100svh, 700px);
+  }
+}
+
+@media (min-width: 761px) and (max-height: 520px) {
+  .far {
+    height: max(100svh, 360px);
+  }
+  .word {
+    width: min(56vw, 122vh);
+  }
+  .far p {
+    bottom: 16px;
+    font-size: 16px;
+  }
+  .pull {
+    bottom: 18px;
+  }
+  .here {
+    min-height: 0;
+  }
+  .here .deck {
+    min-height: 340px;
+  }
+  .hold {
+    padding-top: 60px;
+  }
+  .hold h2 {
+    margin-bottom: 30px;
+  }
+  .wells b {
+    height: 120px;
+    font-size: 76px;
+  }
+  .modes {
+    min-height: 0;
+    padding-top: 50px;
+  }
+  .bar {
+    margin-top: 130px;
+  }
+  .core {
+    padding-bottom: 14px;
+  }
+  .core h2 {
+    font-size: 19vh;
+  }
+  .core p {
+    margin-top: 10px;
+    font-size: 16px;
+  }
+  .core .small {
+    margin-top: 8px;
+    font-size: 14px;
+  }
+  .stop h2 {
+    font-size: 62px;
+  }
+  .stop > div {
+    min-height: 230px;
+  }
+  .cap {
+    width: 210px;
+    height: 190px;
+    padding: 18px 22px 36px;
+    border-radius: 30px;
+  }
+  .cap span:first-child {
+    font-size: 24px;
+  }
+  .cap span:last-child {
+    font-size: 90px;
+  }
+  .spiral {
+    width: 270px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) and (min-width: 761px) and (max-height: 520px) {
+  .frame {
+    height: 400px;
+  }
+}
