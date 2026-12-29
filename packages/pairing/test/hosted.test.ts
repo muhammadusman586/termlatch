@@ -215,7 +215,7 @@ it("pins WSS, verifies the code and mode before launch, and revokes immediately"
   expect(run.connected).not.toHaveBeenCalled();
   expect(run.sent).toEqual(["code", "accepted"]);
   run.phone.send(encodeInput(1, Uint8Array.of(65)));
-  await Promise.resolve();
+  await new Promise<void>((resolve) => setImmediate(resolve));
   expect(run.write).not.toHaveBeenCalled();
   expect(run.prompt.mock.calls.map(([step]) => step)).toEqual(["code", "mode"]);
   expect(sockets.requested.mock.calls).toEqual([
@@ -235,10 +235,10 @@ it("pins WSS, verifies the code and mode before launch, and revokes immediately"
   expect(run.shell).toHaveBeenCalledOnce();
   expect(run.connected).toHaveBeenCalledExactlyOnceWith("type");
   run.phone.send(encodeInput(2, Uint8Array.of(64)));
-  await Promise.resolve();
+  await new Promise<void>((resolve) => setImmediate(resolve));
   expect(run.write).not.toHaveBeenCalled();
   run.phone.send(encodeInput(1, Uint8Array.of(65)));
-  await Promise.resolve();
+  await new Promise<void>((resolve) => setImmediate(resolve));
   expect(run.write).toHaveBeenCalledOnce();
   run.phone.send(encodeInput(1, Uint8Array.of(66)));
   run.mac.revoke();
@@ -363,7 +363,7 @@ it("lets a queued stop reach the phone after the shell is already cut off", asyn
   const shell = run.shell.mock.results[0]!.value;
   shell.onOutput.mock.calls[0]![0](Buffer.from("late"));
   shell.onExit.mock.calls[0]![0]({ exitCode: 0 });
-  await Promise.resolve();
+  await new Promise<void>((resolve) => setImmediate(resolve));
   expect(run.write).not.toHaveBeenCalled();
   expect(run.sent.slice(4)).toEqual(["stopped"]);
   await new Promise<void>((resolve) => setImmediate(resolve));

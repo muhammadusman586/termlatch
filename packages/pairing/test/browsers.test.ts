@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join as pathJoin } from "node:path";
 import { tmpdir } from "node:os";
 import { startRtcTerminal } from "../../../apps/agent/src/rtc.ts";
@@ -12,7 +12,7 @@ import { local } from "../../../apps/signalling/local.ts";
 import { startMac } from "../src/mac.ts";
 import type { Outcome } from "../src/browser.ts";
 import { parseLink, makeLink } from "../src/wire.ts";
-import { parseSignal } from "@termlatch/protocol";
+import { MAX_INPUT_BYTES, parseSignal } from "@termlatch/protocol";
 import type { Prompt } from "../src/approval.ts";
 
 let script: string;
@@ -339,6 +339,39 @@ describe.each(["chromium", "webkit"] as const)("%s pairing", (name) => {
       }, command);
     return { dir, page, opened, mac, url, pauseShell, pause, write, stop, input };
   }
+
+  it("delivers a million-byte paste in order to a raw PTY and keeps typing live", async () => {
+    const { dir, page, mac, input } = await openTerminal();
+    await input(
+      "stty raw -echo && touch ready && head -c 1000000 > paste && stty sane && touch complete\r",
+    );
+    await vi.waitFor(() => expect(existsSync(pathJoin(dir, "ready"))).toBe(true), {
+      timeout: 5000,
+    });
+    await page.evaluate((limit) => {
+      const data = Uint8Array.from({ length: 1_000_000 }, (_, i) => 65 + (i % 26));
+      for (let i = 0; i < data.length; i += limit) {
+        const part = data.subarray(i, i + limit);
+        const frame = new Uint8Array(part.length + 4);
+        new DataView(frame.buffer).setUint32(0, window.grants[0]!.epoch);
+        frame.set(part, 4);
+        window.transport.send(frame);
+      }
+    }, MAX_INPUT_BYTES);
+    expect(await page.evaluate(() => window.closedByMac)).toBe(false);
+    await vi.waitFor(() => expect(existsSync(pathJoin(dir, "complete"))).toBe(true), {
+      timeout: 8000,
+    });
+    const received = readFileSync(pathJoin(dir, "paste"));
+    expect(received.length).toBe(1_000_000);
+    expect(received.every((byte, i) => byte === 65 + (i % 26))).toBe(true);
+    await input("touch live\r");
+    await vi.waitFor(() => expect(existsSync(pathJoin(dir, "live"))).toBe(true), {
+      timeout: 5000,
+    });
+    mac.revoke();
+    expect(await mac.done).toBe("type");
+  }, 30000);
 
   const flood = process.env.TERMLATCH_MEASURE_STOPS === "flood";
   if (flood || process.env.TERMLATCH_MEASURE_STOPS === "1") {
