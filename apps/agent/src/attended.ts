@@ -50,6 +50,7 @@ export function attended(
   let timer: NodeJS.Timeout | undefined, heartbeat: NodeJS.Timeout | undefined;
   let pulse: string | undefined;
   let heartbeatExpires = 0;
+  const enrolUntil = Date.now() + 10000;
   let ended = false;
   const done = Promise.withResolvers<void>();
 
@@ -139,6 +140,7 @@ export function attended(
   async function replace(record: ReturnRecord) {
     const shared = await digest(record);
     if (phase !== "keys" && phase !== "rotating") return;
+    if (phase === "keys" && Date.now() >= enrolUntil) return ordinary();
     phase = phase === "keys" ? "saving" : "receipt";
     pending = record;
     expected = shared;
@@ -159,6 +161,7 @@ export function attended(
     expected = "";
     pending = undefined;
     mac = phone = undefined;
+    send(returnFrame({ v: 1, t: "decline" }));
     notice("Phone return unavailable · disconnect stops the shell");
   }
   function activate() {
@@ -173,6 +176,8 @@ export function attended(
   function receive(data: Frame) {
     if (phase === "ended" || stale()) return;
     if (deadline && (Date.now() >= deadline || !peer?.connected())) return stop();
+    if (["enrol", "keys", "saving"].includes(phase) && Date.now() >= enrolUntil)
+      ordinary();
     const msg = readReturn(data);
     if (phase === "grant") {
       if (
@@ -200,7 +205,11 @@ export function attended(
         pending.mode !== mode
       )
         return phase === "saving" ? ordinary() : stop();
-      if (phase === "saving") return activate();
+      if (phase === "saving") {
+        const { id, generation } = pending;
+        activate();
+        return send(returnFrame({ v: 1, t: "enrolled", id, generation }));
+      }
       phase = "replay";
       if (!session?.resume(cursor)) stop();
       return;

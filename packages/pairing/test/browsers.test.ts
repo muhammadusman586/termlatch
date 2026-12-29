@@ -33,6 +33,7 @@ declare global {
   interface Window {
     phone: typeof import("../src/browser.ts");
     display: (value: string) => void;
+    submitLate: () => void;
     cancel: AbortController;
     grants: { epoch: number; mode: string }[];
     transport: ReturnType<typeof window.phone.connectTerminal>;
@@ -455,6 +456,87 @@ describe.each(["chromium", "webkit"] as const)("%s pairing", (name) => {
     },
     30000,
   );
+
+  it("waits for Mac confirmation and discards a late enrolment receipt", async () => {
+    const relay = await local();
+    onTestFinished(() => relay.stop());
+    const code = Promise.withResolvers<string>(),
+      link = Promise.withResolvers<string>();
+    const page = await setup(browser, relay.origin, code.resolve);
+    const notices: string[] = [];
+    const shell = {
+      pause: vi.fn(),
+      resume: vi.fn(),
+      write: vi.fn(),
+      resize: vi.fn(),
+      onExit: vi.fn(),
+      onOutput: vi.fn(),
+      stop: vi.fn(async () => {}),
+    };
+    const mac = startRtcTerminal(
+      relay.origin,
+      link.resolve,
+      async (step) => (step === "code" ? code.promise : "view"),
+      () => shell,
+      undefined,
+      { notice: (text) => notices.push(text) },
+    );
+    onTestFinished(mac.revoke);
+    await page.evaluate(
+      (url) => {
+        history.replaceState(null, "", url);
+        window.accepted = 0;
+        const original = RTCDataChannel.prototype.send as (
+          this: RTCDataChannel,
+          data: string,
+        ) => void;
+        Object.defineProperty(RTCDataChannel.prototype, "send", {
+          value(this: RTCDataChannel, data: string) {
+            if (JSON.parse(data).t === "saved") {
+              window.submitLate = () => original.call(this, data);
+              return;
+            }
+            original.call(this, data);
+          },
+        });
+        window.transport = window.phone.connectTerminal(window.display, {
+          enrolled() {
+            window.accepted++;
+          },
+          text() {},
+          binary() {},
+          close() {
+            window.closedByMac = true;
+          },
+        });
+      },
+      await link.promise,
+    );
+    await page.waitForFunction(() => !!window.submitLate);
+    expect(await page.evaluate(() => window.accepted)).toBe(0);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 11000);
+    try {
+      await page.evaluate(() => window.submitLate());
+      await vi.waitFor(
+        () => expect(notices.some((text) => text.includes("unavailable"))).toBe(true),
+        { timeout: 3000 },
+      );
+    } finally {
+      clock.mockRestore();
+    }
+    await page.waitForFunction(
+      () => !sessionStorage.getItem("termlatch-phone-v1"),
+      null,
+      { timeout: 3000 },
+    );
+    expect(await page.evaluate(() => [window.accepted, !!window.closedByMac])).toEqual([
+      0,
+      false,
+    ]);
+    await page.reload();
+    await mac.done;
+    expect(shell.stop).toHaveBeenCalledOnce();
+  }, 15000);
 
   async function openTerminal(slow = false) {
     const localRoom = await local();

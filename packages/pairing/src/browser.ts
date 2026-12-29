@@ -261,11 +261,33 @@ export function connectTerminal(
           const control = readReturn(data);
           if (control) {
             if (!events.enrolled) return end("lost");
-            const live = () => !!sender && dc.readyState === "open";
+            const live = () => enrolling && !!sender && dc.readyState === "open";
             function decline() {
               if (live()) dc.send(returnFrame({ v: 1, t: "decline" }));
             }
-            if (control.t === "enrol" && !enrolling) {
+            if (control.t === "decline" && enrolling) {
+              enrolling = false;
+              phone = undefined;
+              if (record) forget(record);
+              record = undefined;
+              return;
+            }
+            if (
+              control.t === "enrolled" &&
+              enrolling &&
+              record &&
+              control.id === record.id &&
+              control.generation === record.generation
+            ) {
+              enrolling = false;
+              lastPulse = Date.now();
+              watch = setInterval(() => {
+                if (Date.now() - lastPulse >= 15000) end("lost");
+              }, 5000);
+              events.enrolled();
+              return;
+            }
+            if (control.t === "enrol" && !enrolling && !record) {
               enrolling = true;
               void prepareKey()
                 .then((key) => {
@@ -289,11 +311,6 @@ export function connectTerminal(
                   if (!live()) return;
                   record = control.record;
                   dc.send(receipt);
-                  lastPulse = Date.now();
-                  watch = setInterval(() => {
-                    if (Date.now() - lastPulse >= 15000) end("lost");
-                  }, 5000);
-                  events.enrolled?.();
                 })
                 .catch(decline);
               return;

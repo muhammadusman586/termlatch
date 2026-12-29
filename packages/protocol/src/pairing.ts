@@ -25,6 +25,7 @@ export type ReturnRecord = z.infer<typeof recordSchema>;
 const control = { v: common.v };
 export const returnSchema = z.discriminatedUnion("t", [
   z.strictObject({ ...control, t: z.literal("enrol") }),
+  z.strictObject({ ...identity, t: z.literal("enrolled") }),
   z.strictObject({ ...control, t: z.literal("decline") }),
   z.strictObject({ ...control, t: z.literal("key"), phone: publicKey }),
   z.strictObject({ ...control, t: z.literal("replace"), record: recordSchema }),
