@@ -2,6 +2,18 @@
 
 Each milestone must pass before the next one is released.
 
+## First: the landing page
+
+The owner made this the top priority on 29 December 2026 (#53). It comes before the milestones that are still open. Fixes to work already in review continue.
+
+- One page: what Termlatch does, a pretend terminal to try, how pairing keeps it safe, and what works today.
+- It keeps the long cord look and claims only what has been tested.
+- It lives in `apps/site`, apart from the terminal page, and never connects to a Mac.
+- Order: story and two first screens, the owner picks one, the whole design, the owner's yes, then the build and tests.
+- Putting it online needs the owner's yes.
+
+## Milestones
+
 | Milestone            | Passes when                                                                                                                                             |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | M0 Local terminal    | One command opens a working shell in a browser on the same Mac, unauthorised access gets nothing, and a harmless browser WebRTC test succeeds           |
