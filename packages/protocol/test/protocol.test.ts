@@ -90,3 +90,39 @@ describe("input frames", () => {
     expect(() => encodeInput(0, Uint8Array.of(65))).toThrow(RangeError);
   });
 });
+
+describe("local recovery", () => {
+  const token = "A".repeat(43);
+  const resume = { t: "resume", v: 1, ticket: token, seq: null };
+  it.each([
+    { t: "hello", v: 1, method: "loopback", invite, resumeKey: "A".repeat(87) },
+    resume,
+    { ...resume, seq: 0 },
+    { t: "proof", signature: "A".repeat(86) },
+    { t: "leave", epoch: 2 },
+  ])("accepts $t", (message) => {
+    expect(parseClientMessage(JSON.stringify(message))).toEqual(message);
+  });
+  it.each([
+    { ...resume, mode: "type" },
+    { ...resume, ticket: "short" },
+    { ...resume, seq: -1 },
+    { ...resume, v: 2 },
+    { t: "proof", signature: "A".repeat(85) },
+    { t: "leave", epoch: 0 },
+  ])("rejects malformed $t %#", (message) => {
+    expect(parseClientMessage(JSON.stringify(message))).toBeUndefined();
+  });
+  it.each([
+    { t: "ticket", ticket: token },
+    { t: "challenge", nonce: token },
+    { t: "replay", epoch: 2, seq: 0, through: 4, cols: 80, rows: 24 },
+    { t: "reload-off" },
+  ])("accepts only the agent's $t shape", (message) => {
+    expect(parseAgentMessage(JSON.stringify(message))).toEqual(message);
+    expect(parseClientMessage(JSON.stringify(message))).toBeUndefined();
+    expect(
+      parseAgentMessage(JSON.stringify({ ...message, mode: "type" })),
+    ).toBeUndefined();
+  });
+});
