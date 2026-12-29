@@ -57,6 +57,7 @@ test("asks for the full link after a reload or without one", async ({
   origin,
 }) => {
   await join(page, agent, origin);
+  await page.evaluate(() => document.fonts.ready.then(() => {}));
   await page.reload();
   await expect(scene(page)).toHaveAttribute("data-scene", "missing");
   await page.goto(`${origin}#short`);
