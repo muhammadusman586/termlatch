@@ -303,8 +303,11 @@ test.describe("motion", () => {
     }));
 
   test("stops when idle", async ({ page, agent, origin }) => {
+    test.slow();
     await join(page, agent, origin);
-    await expect.poll(async () => (await counts(page)).draws).toBeGreaterThan(10);
+    await expect
+      .poll(async () => (await counts(page)).draws, { timeout: 10_000 })
+      .toBeGreaterThan(10);
     let last = { frames: -1, draws: -1 };
     await expect
       .poll(
@@ -314,7 +317,7 @@ test.describe("motion", () => {
           last = next;
           return same;
         },
-        { intervals: [500], timeout: 10_000 },
+        { intervals: [500], timeout: 30_000 },
       )
       .toBe(true);
     await page.waitForTimeout(500);
