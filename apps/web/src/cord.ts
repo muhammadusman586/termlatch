@@ -1,5 +1,5 @@
 import type { Scene } from "./describe.js";
-import { drawCord, drawPlug, type CordLook } from "./draw.js";
+import { drawCord, drawPlug, drawStranger, trace, type CordLook } from "./draw.js";
 import { calm, dark, narrow } from "./media.js";
 import { Clock, Rope, type Point } from "./rope.js";
 
@@ -20,17 +20,38 @@ const CALM_STEPS = 260;
 const REACH = 95;
 const CLICK = 12;
 
-const work: Scene[] = ["typing", "holding", "looking", "ended", "left", "lost"];
+const work: Scene[] = [
+  "typing",
+  "holding",
+  "looking",
+  "ended",
+  "left",
+  "lost",
+  "revoked",
+];
 const live: Scene[] = ["typing", "holding", "looking"];
-const lying: Scene[] = ["denied", "ended", "left", "lost"];
+const lying: Scene[] = ["denied", "failed", "ended", "left", "lost", "revoked"];
 const plugs: Partial<Record<Scene, PortName>> = {
   typing: "type",
   holding: "look",
   looking: "look",
 };
-const beside: Partial<Record<Scene, number>> = { ended: 0.62, left: 0.62, lost: 0.3 };
+const under: Partial<Record<Scene, { slim: number; wide: number; across: number }>> = {
+  waiting: { slim: 58, wide: 78, across: 11 },
+  code: { slim: 74, wide: 100, across: 11 },
+  accepted: { slim: 40, wide: 50, across: 17 },
+};
+const beside: Partial<Record<Scene, number>> = {
+  ended: 0.62,
+  left: 0.62,
+  lost: 0.3,
+  revoked: 0.44,
+};
 const places: Partial<Record<Scene, { slim: Point; wide: Point }>> = {
   connecting: { slim: { x: 0.6, y: 0.6 }, wide: { x: 0.66, y: 0.62 } },
+  reaching: { slim: { x: 0.6, y: 0.7 }, wide: { x: 0.66, y: 0.62 } },
+  failed: { slim: { x: 0.5, y: 0.9 }, wide: { x: 0.66, y: 0.84 } },
+  busy: { slim: { x: 0.24, y: 0.86 }, wide: { x: 0.42, y: 0.8 } },
   denied: { slim: { x: 0.5, y: 0.88 }, wide: { x: 0.66, y: 0.84 } },
   refused: { slim: { x: 0.36, y: 0.84 }, wide: { x: 0.44, y: 0.8 } },
   missing: { slim: { x: 0.14, y: 0.82 }, wide: { x: 0.08, y: 0.8 } },
@@ -69,9 +90,10 @@ export function createCord({ app, canvas, grab, ports, onDrop }: Parts): Cord {
     const slim = narrow.matches;
     const port = plugged();
     if (port) return port;
-    if (scene === "waiting") {
+    const hanging = under[scene];
+    if (hanging) {
       const { left, bottom } = box("wait");
-      return { x: left + 11, y: bottom + (slim ? 58 : 78) };
+      return { x: left + hanging.across, y: bottom + hanging[slim ? "slim" : "wide"] };
     }
     const { clientWidth: width, clientHeight: height } = app;
     const across = beside[scene];
@@ -92,8 +114,8 @@ export function createCord({ app, canvas, grab, ports, onDrop }: Parts): Cord {
   }
 
   function slack(): number {
-    if (scene === "connecting" || scene === "waiting") return 1.12;
-    return scene === "denied" ? 1.03 : 0.97;
+    if (scene === "connecting" || scene === "reaching" || under[scene]) return 1.12;
+    return scene === "denied" || scene === "failed" ? 1.03 : 0.97;
   }
 
   function look(): CordLook {
@@ -122,7 +144,7 @@ export function createCord({ app, canvas, grab, ports, onDrop }: Parts): Cord {
 
   function turn(): number {
     if (flat()) return 1.5;
-    if (plugs[scene] && !held) return 0;
+    if (scene === "accepted" || (plugs[scene] && !held)) return 0;
     const { end, beforeEnd } = rope;
     return -Math.atan2(beforeEnd.x - end.x, up() * (beforeEnd.y - end.y)) * 0.5;
   }
@@ -138,12 +160,19 @@ export function createCord({ app, canvas, grab, ports, onDrop }: Parts): Cord {
     }
     pen.setTransform(ratio, 0, 0, ratio, 0, 0);
     pen.clearRect(0, 0, width, height);
-    drawCord(pen, rope, look(), dark.matches);
+    const scale = narrow.matches ? 0.8 : 1;
+    if (scene === "busy") {
+      const { left, bottom } = box("wait");
+      const port = { x: left + 17, y: bottom + 25 };
+      const drop = narrow.matches ? 96 : 150;
+      drawStranger(pen, { port, edge: width, drop, scale }, look(), dark.matches);
+    }
+    drawCord(pen, trace(rope.nodes), rope.length, look(), dark.matches);
     drawPlug(
       pen,
       rope.end,
       {
-        scale: narrow.matches ? 0.8 : 1,
+        scale,
         up: flat() ? 1 : up(),
         turn: turn(),
         tip: !plugs[scene] || held !== undefined,

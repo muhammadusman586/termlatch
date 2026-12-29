@@ -1,25 +1,30 @@
-import type { Point, Rope } from "./rope.js";
+import type { Point } from "./rope.js";
 
-type Along = Point & { at: number };
+export type Along = Point & { at: number };
 type Spot = Point & { z: number };
 
 export type CordLook = { tube: number; wide: number; gap: number; slack: number };
+type Stranger = { port: Point; edge: number; drop: number; scale: number };
 export type PlugLook = { scale: number; up: 1 | -1; turn: number; tip: boolean };
 
 const CURVE_PARTS = 6;
 const PIECE = 3;
 const PLAIN_END = 62;
+const STRANGER_PARTS = 80;
 
-function trace(rope: Rope): Along[] {
-  const { nodes } = rope;
-  const last = nodes.length - 1;
-  const points: Along[] = [];
+function measure(points: Point[]): Along[] {
+  let before = points[0]!;
   let at = 0;
-  const add = (x: number, y: number) => {
-    const before = points.at(-1);
-    if (before) at += Math.hypot(x - before.x, y - before.y);
-    points.push({ x, y, at });
-  };
+  return points.map((point) => {
+    at += Math.hypot(point.x - before.x, point.y - before.y);
+    before = point;
+    return { ...point, at };
+  });
+}
+
+export function trace(nodes: Point[]): Along[] {
+  const last = nodes.length - 1;
+  const points: Point[] = [];
   for (let i = 0; i < last; i += 1) {
     const a = nodes[Math.max(0, i - 1)]!;
     const b = nodes[i]!;
@@ -33,16 +38,25 @@ function trace(rope: Rope): Along[] {
           (r - p) * t +
           (2 * p - 5 * q + 4 * r - s) * t * t +
           (3 * q - p - 3 * r + s) * t ** 3);
-      add(mix(a.x, b.x, c.x, d.x), mix(a.y, b.y, c.y, d.y));
+      points.push({ x: mix(a.x, b.x, c.x, d.x), y: mix(a.y, b.y, c.y, d.y) });
     }
   }
-  add(rope.end.x, rope.end.y);
-  return points;
+  const { x, y } = nodes[last]!;
+  points.push({ x, y });
+  return measure(points);
 }
 
-function shades(depth: number): [string, string, string, string] {
+function shades(depth: number, stranger: boolean): [string, string, string, string] {
   const t = (depth + 1) / 2;
   const mix = (a: number, b: number) => Math.round(a + (b - a) * t);
+  if (stranger) {
+    return [
+      `rgb(${mix(48, 74)},${mix(40, 62)},${mix(66, 98)})`,
+      `rgb(${mix(96, 150)},${mix(86, 138)},${mix(122, 178)})`,
+      `rgb(${mix(120, 190)},${mix(110, 180)},${mix(148, 214)})`,
+      `rgba(244,240,255,${(0.1 + t * 0.6).toFixed(2)})`,
+    ];
+  }
   return [
     `rgb(${mix(96, 168)},${mix(18, 34)},${mix(14, 8)})`,
     `rgb(${mix(164, 255)},${mix(38, 77)},${mix(22, 31)})`,
@@ -51,11 +65,11 @@ function shades(depth: number): [string, string, string, string] {
   ];
 }
 
-function coil(points: Along[], rope: Rope, { wide, gap, slack }: CordLook): Spot[] {
+function coil(points: Along[], length: number, { wide, gap, slack }: CordLook): Spot[] {
   const long = points.at(-1)!.at;
-  const turns = Math.round(rope.length / slack / gap);
+  const turns = Math.round(length / slack / gap);
   const samples = Math.min(5200, turns * 26);
-  const radius = wide * Math.max(0.45, Math.min(1.15, rope.length / long));
+  const radius = wide * Math.max(0.45, Math.min(1.15, length / long));
   const spots: Spot[] = [];
   let at = 0;
   for (let i = 0; i <= samples; i += 1) {
@@ -84,13 +98,14 @@ function coil(points: Along[], rope: Rope, { wide, gap, slack }: CordLook): Spot
 
 export function drawCord(
   pen: CanvasRenderingContext2D,
-  rope: Rope,
+  points: Along[],
+  length: number,
   look: CordLook,
   dark: boolean,
+  stranger = false,
 ): void {
   const { tube, wide } = look;
-  const points = trace(rope);
-  const spots = coil(points, rope, look);
+  const spots = coil(points, length, look);
   const line = (part: Point[], style: string, width: number, dx: number, dy: number) => {
     pen.beginPath();
     part.forEach((p, i) => pen[i ? "lineTo" : "moveTo"](p.x + dx, p.y + dy));
@@ -112,7 +127,7 @@ export function drawCord(
   for (const i of pieces) {
     const part = spots.slice(i, i + PIECE + 1);
     const { z } = part[1]!;
-    const [edge, body, light, shine] = shades(z);
+    const [edge, body, light, shine] = shades(z, stranger);
     const stroke = (style: string, thick: number, shift: number) =>
       line(part, style, tube * thick, -tube * shift * 0.45, -tube * shift);
     stroke(edge, 1, 0);
@@ -175,4 +190,27 @@ export function drawPlug(
   for (let i = 0; i < 4; i += 1) block(-15, -13 + i * 6, 30, 1.6, 0, "#00000066");
   block(-8.5, 14, 17, 13, [2, 2, 6, 6], shell);
   pen.restore();
+}
+
+export function drawStranger(
+  pen: CanvasRenderingContext2D,
+  { port, edge, drop, scale }: Stranger,
+  look: CordLook,
+  dark: boolean,
+): void {
+  const from = { x: edge + 50, y: port.y + drop * 0.7 };
+  const points = measure(
+    Array.from({ length: STRANGER_PARTS + 1 }, (_, i) => {
+      const t = i / STRANGER_PARTS;
+      const s = 1 - t;
+      const mix = (a: number, b: number, c: number, d: number) =>
+        s ** 3 * a + 3 * s * s * t * b + 3 * s * t * t * c + t ** 3 * d;
+      return {
+        x: mix(from.x, port.x + (from.x - port.x) * 0.4, port.x, port.x),
+        y: mix(from.y, port.y + drop * 1.25, port.y + drop * 1.1, port.y),
+      };
+    }),
+  );
+  drawCord(pen, points, points.at(-1)!.at, { ...look, slack: 1 }, dark, true);
+  drawPlug(pen, port, { scale, up: 1, turn: 0, tip: false }, dark);
 }
