@@ -1,5 +1,7 @@
 import { MAX_INPUT_BYTES } from "@termlatch/protocol";
 import { expect } from "@playwright/test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join as path } from "node:path";
 import { invite } from "./fake-agent.js";
 import { join, rows, scene, status, test } from "./setup.js";
 
@@ -54,6 +56,24 @@ test("asks for the full link after a reload or without one", async ({
   await expect(scene(page)).toHaveAttribute("data-scene", "missing");
   await expect(page).toHaveURL(origin);
   expect(agent.of("hello")).toHaveLength(1);
+});
+
+test("does not offer pairing yet", async ({ page, origin }) => {
+  const sockets: string[] = [];
+  page.on("websocket", (socket) => sockets.push(socket.url()));
+  await page.goto(`${origin}#v1.${"b".repeat(21)}A.${"c".repeat(42)}A`);
+  await expect(scene(page)).toHaveAttribute("data-scene", "missing");
+  await expect(page).toHaveURL(origin);
+  expect(sockets).toEqual([]);
+
+  const assets = path(import.meta.dirname, "../dist/assets");
+  const scripts = readdirSync(assets).filter((name) => name.endsWith(".js"));
+  expect(scripts.length).toBeGreaterThan(0);
+  for (const name of scripts) {
+    expect(readFileSync(path(assets, name), "utf8")).not.toMatch(
+      /RTCPeerConnection|\/signal/,
+    );
+  }
 });
 
 test("starts again when a new link is opened in the same tab", async ({
@@ -139,6 +159,7 @@ test("owns the size in type mode and applies it when told", async ({
 
   await page.setViewportSize({ width: 390, height: 700 });
   await expect.poll(() => agent.of("resize").at(-1)!.cols).toBeLessThan(60);
+  await page.waitForTimeout(500);
   const second = agent.of("resize").at(-1)!;
   agent.send({ t: "size", cols: second.cols, rows: second.rows });
   await expect(rows(page).locator("> div")).toHaveCount(second.rows);
