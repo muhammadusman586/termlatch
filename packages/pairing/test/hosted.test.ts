@@ -136,6 +136,7 @@ async function setup(pageOrigin = origin, wrong = false) {
   const asked = Promise.withResolvers<void>();
   const stop = vi.fn(async () => {});
   const write = vi.fn();
+  const connected = vi.fn();
   const shell = vi.fn(() => ({
     stop,
     write,
@@ -150,7 +151,7 @@ async function setup(pageOrigin = origin, wrong = false) {
     asked.resolve();
     return mode.promise;
   });
-  const mac = startRtcTerminal(origin, link.resolve, prompt, shell);
+  const mac = startRtcTerminal(origin, link.resolve, prompt, shell, connected);
   onTestFinished(mac.revoke);
   vi.stubGlobal("location", {
     origin: pageOrigin,
@@ -174,6 +175,7 @@ async function setup(pageOrigin = origin, wrong = false) {
     closed,
     phone,
     shell,
+    connected,
     write,
     stop,
     asked,
@@ -200,6 +202,7 @@ it("pins WSS, verifies the code and mode before launch, and revokes immediately"
   await run.asked.promise;
   expect(run.shell).not.toHaveBeenCalled();
   expect(run.accepted).toHaveBeenCalledOnce();
+  expect(run.connected).not.toHaveBeenCalled();
   expect(run.sent).toEqual(["code", "accepted"]);
   run.phone.send(encodeInput(1, Uint8Array.of(65)));
   await Promise.resolve();
@@ -220,6 +223,7 @@ it("pins WSS, verifies the code and mode before launch, and revokes immediately"
   run.mode.resolve("type");
   await run.granted.promise;
   expect(run.shell).toHaveBeenCalledOnce();
+  expect(run.connected).toHaveBeenCalledExactlyOnceWith("type");
   run.phone.send(encodeInput(2, Uint8Array.of(64)));
   await Promise.resolve();
   expect(run.write).not.toHaveBeenCalled();
@@ -308,7 +312,27 @@ it.each(["dropped", "throws", "disconnect"] as const)(
       );
     expect(run.sent.includes("stopped")).toBe(fault !== "disconnect");
     expect(await run.mac.done).toBe("view");
+    expect(run.mac.ending).toBe(fault === "disconnect" ? "disconnected" : "revoked");
     expect(await run.phone.done).toBe("lost");
     expect(run.closed).toHaveBeenCalledExactlyOnceWith("lost");
   },
 );
+
+it("waits for local shell exit before reporting completion without waiting for the phone", async () => {
+  const run = await setup();
+  const exited = Promise.withResolvers<void>();
+  run.stop.mockImplementation(() => exited.promise);
+  run.mode.resolve("type");
+  await run.granted.promise;
+  const finished = vi.fn();
+  void run.mac.done.then(finished);
+  run.deliver.mockReturnValue(false);
+  run.mac.revoke();
+  expect(run.stop).toHaveBeenCalledOnce();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(finished).not.toHaveBeenCalled();
+  exited.resolve();
+  expect(await run.mac.done).toBe("type");
+  expect(run.mac.ending).toBe("revoked");
+});

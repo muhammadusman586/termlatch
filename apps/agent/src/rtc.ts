@@ -40,7 +40,11 @@ export function startRtcTerminal(
   return {
     revoke: mac.stop,
     get ending() {
-      return ended ? ("ended" as const) : mac.ending;
+      return ended
+        ? ("ended" as const)
+        : mac.ending === "disconnected" && !session
+          ? ("failed" as const)
+          : mac.ending;
     },
     viewOnly: () => session?.grant("view"),
     done: mac.done.then(async (mode) => {

@@ -65,18 +65,18 @@ export function startMac(
   let approvalTimer: ReturnType<typeof setTimeout> | undefined;
   let ending: MacEnd | undefined;
   const timer = setTimeout(
-    () => finish(phase === "waiting" ? "expired" : "timeout"),
+    () => finish(phase === "approving" ? "timeout" : "expired"),
     300000,
   );
 
   function stop() {
-    finish(
-      phase === "terminal"
-        ? "disconnected"
-        : phase === "approving"
-          ? "phone-left"
-          : "failed",
-    );
+    finish("failed");
+  }
+
+  function disconnected() {
+    if (phase === "approving") return finish("phone-left");
+    if (phase === "terminal") return finish("disconnected");
+    stop();
   }
 
   function notifyStopped() {
@@ -135,10 +135,10 @@ export function startMac(
       if (!forward || !channel?.isOpen() || pc?.state() !== "connected") return stop();
       return forward(data instanceof ArrayBuffer ? new Uint8Array(data) : data);
     }
-    if (!connected()) return stop();
+    if (!connected()) return disconnected();
     const msg = readCheck(data);
     if (phase === "approved" && msg?.t === "confirmed") {
-      if (Date.now() >= approvalDeadline) return finish("timeout");
+      if (Date.now() >= approvalDeadline) return stop();
       result = approvedMode;
       if (!attach || !approvedMode) return stop();
       phase = "terminal";
@@ -154,7 +154,10 @@ export function startMac(
     if (!matches(expected, actual.algorithm, actual.value)) return stop();
     phase = "approving";
     approvalDeadline = Date.now() + 60000;
-    approvalTimer = setTimeout(() => finish("timeout"), 60000);
+    approvalTimer = setTimeout(
+      () => finish(phase === "approving" ? "timeout" : "failed"),
+      60000,
+    );
     const mode = await approve(
       prompt,
       signal,
@@ -186,7 +189,8 @@ export function startMac(
     pc = peer;
     peer.onStateChange((state) => {
       if (pc !== peer) return;
-      if (state === "closed" || state === "disconnected" || state === "failed") stop();
+      if (state === "closed" || state === "disconnected" || state === "failed")
+        disconnected();
     });
     peer.onDataChannel((dc) => {
       if (pc !== peer) return;
@@ -199,8 +203,8 @@ export function startMac(
       )
         return stop();
       channel = dc;
-      dc.onClosed(stop);
-      dc.onError(stop);
+      dc.onClosed(disconnected);
+      dc.onError(disconnected);
       dc.onMessage((data) => {
         void receive(data, b, expected).catch(stop);
       });
@@ -264,7 +268,7 @@ export function startMac(
   }
 
   function signallingEnded() {
-    if (phase !== "terminal") stop();
+    if (phase !== "terminal") disconnected();
   }
   ws.once("error", signallingEnded);
   ws.once("close", signallingEnded);
