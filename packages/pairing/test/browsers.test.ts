@@ -1,0 +1,238 @@
+import { build } from "esbuild";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it, vi, onTestFinished } from "vitest";
+import { chromium, webkit, type Browser, type Page } from "playwright-core";
+import rtc from "node-datachannel";
+import { local } from "../../../apps/signalling/local.ts";
+import { startMac } from "../src/mac.ts";
+import type { Outcome } from "../src/browser.ts";
+import { parseLink, makeLink } from "../src/wire.ts";
+import { parseSignal } from "@termlatch/protocol";
+import type { Prompt } from "../src/approval.ts";
+
+let script: string;
+beforeAll(async () => {
+  const result = await build({
+    entryPoints: [fileURLToPath(new URL("../src/browser.ts", import.meta.url))],
+    bundle: true,
+    write: false,
+    globalName: "phone",
+    format: "iife",
+  });
+  script = result.outputFiles[0]!.text;
+});
+afterAll(() => rtc.cleanup());
+
+declare global {
+  interface Window {
+    phone: typeof import("../src/browser.ts");
+    display: (value: string) => void;
+    cancel: AbortController;
+  }
+}
+
+async function setup(browser: Browser, origin: string, onCode: (code: string) => void) {
+  const page = await browser.newPage();
+  await page.goto(origin + "/");
+  await page.addScriptTag({ content: script });
+  await page.exposeFunction("display", onCode);
+  onTestFinished(() => page.close());
+  return page;
+}
+
+function join(page: Page, link: string): Promise<Outcome> {
+  return page.evaluate((value) => {
+    history.replaceState(null, "", value);
+    window.cancel = new AbortController();
+    return window.phone.pairPhone(window.display, window.cancel.signal);
+  }, link);
+}
+
+async function invite(origin: string, prompt: Prompt) {
+  const ready = Promise.withResolvers<string>();
+  const mac = startMac(origin, ready.resolve, prompt);
+  onTestFinished(() => mac.stop());
+  const link = await ready.promise;
+  return { mac, link };
+}
+
+describe.each(["chromium", "webkit"] as const)("%s pairing", (name) => {
+  const engine = name === "webkit" ? webkit : chromium;
+  let browser: Browser;
+  let runtime: Awaited<ReturnType<typeof local>>;
+  beforeAll(async () => {
+    runtime = await local();
+    browser = await engine.launch();
+  }, 30000);
+  afterAll(async () => {
+    await browser?.close();
+    await runtime?.stop();
+  });
+
+  it("exchanges fixed text after fingerprint, code and mode checks without exposing secrets", async () => {
+    const code = Promise.withResolvers<string>();
+    const page = await setup(browser, runtime.origin, code.resolve);
+    const { mac, link } = await invite(runtime.origin, async (step) =>
+      step === "code" ? code.promise : "view",
+    );
+    const key = link.split(".").at(-1)!;
+    const visible: string[] = [];
+    const traffic: string[] = [];
+    page.on("console", (msg) => visible.push(msg.text()));
+    page.on("request", (req) => visible.push(req.url()));
+    page.on("websocket", (socket) => {
+      visible.push(socket.url());
+      socket.on("framesent", (e) => traffic.push(e.payload.toString()));
+      socket.on("framereceived", (e) => traffic.push(e.payload.toString()));
+    });
+    expect(await join(page, link)).toBe("view");
+    expect(await mac.done).toBe("view");
+    expect(await page.evaluate(() => location.hash === "")).toBe(true);
+    const digits = await code.promise;
+    expect(
+      [...visible, ...traffic].some((item) => item.includes(link) || item.includes(key)),
+    ).toBe(false);
+    expect(
+      visible.some((item) => item.replace(/127\.0\.0\.1:\d+/g, "").includes(digits)),
+    ).toBe(false);
+    expect(traffic.map((item) => parseSignal(item)?.t)).toEqual([
+      "join",
+      "challenge",
+      "offer",
+      "answer",
+    ]);
+    expect(traffic.some((item) => item.includes('"code"'))).toBe(false);
+  }, 15000);
+
+  it("rejects the wrong secret silently and then accepts a valid browser", async () => {
+    const code = Promise.withResolvers<string>();
+    const prompt = vi.fn<Prompt>(async (step) =>
+      step === "code" ? code.promise : "type",
+    );
+    const { mac, link } = await invite(runtime.origin, prompt);
+    const { r } = parseLink(link, runtime.origin)!;
+    const page = await setup(browser, runtime.origin, code.resolve);
+    expect(
+      await join(
+        page,
+        makeLink(runtime.origin, r, crypto.getRandomValues(new Uint8Array(32))),
+      ),
+    ).toBe("failed");
+    expect(prompt).not.toHaveBeenCalled();
+    expect(await join(page, link)).toBe("type");
+    expect(await mac.done).toBe("type");
+  }, 15000);
+
+  it("does not transfer approval between identically labelled phones", async () => {
+    const arrived = Promise.withResolvers<string>();
+    const reply = Promise.withResolvers<string>();
+    const first = await setup(browser, runtime.origin, arrived.resolve);
+    const displayed = vi.fn();
+    const intended = await setup(browser, runtime.origin, displayed);
+    for (const page of [first, intended])
+      await page.evaluate(() => {
+        document.title = "Phone";
+      });
+    const prompt = vi.fn<Prompt>(async () => reply.promise);
+    const { mac, link } = await invite(runtime.origin, prompt);
+    const wrongBrowser = join(first, link);
+    await arrived.promise;
+    expect(await join(intended, link)).toBe("busy");
+    expect(displayed.mock.calls.length).toBe(0);
+    reply.resolve("");
+    expect(await wrongBrowser).toBe("failed");
+    expect(await mac.done).toBeUndefined();
+    expect(prompt.mock.calls.map(([step]) => step)).toEqual(["code"]);
+    expect(await join(intended, link)).toBe("failed");
+    const next = Promise.withResolvers<string>();
+    displayed.mockImplementation(next.resolve);
+    const fresh = await invite(runtime.origin, async (step) =>
+      step === "code" ? next.promise : "view",
+    );
+    expect(await join(intended, fresh.link)).toBe("view");
+    expect(await fresh.mac.done).toBe("view");
+  }, 20000);
+
+  it.each(["wrong code", "refusal", "timeout", "expiry", "disconnect"] as const)(
+    "burns the reservation on %s and ignores late approval",
+    async (reason) => {
+      const code = Promise.withResolvers<string>();
+      const pending = Promise.withResolvers<string>();
+      const reached = Promise.withResolvers<void>();
+      const page = await setup(browser, runtime.origin, code.resolve);
+      const steps: string[] = [];
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        const { mac, link } = await invite(runtime.origin, async (step) => {
+          steps.push(step);
+          if (step === "code") {
+            const observed = await code.promise;
+            return reason === "wrong code"
+              ? observed === "0000"
+                ? "0001"
+                : "0000"
+              : observed;
+          }
+          reached.resolve();
+          return pending.promise;
+        });
+        if (reason === "expiry") vi.setSystemTime(Date.now() + 299000);
+        const result = join(page, link);
+        if (reason !== "wrong code") {
+          await reached.promise;
+          if (reason === "disconnect") {
+            await page.evaluate(() => window.cancel.abort());
+            expect(await mac.done).toBeUndefined();
+          }
+          if (reason === "timeout") vi.setSystemTime(Date.now() + 60000);
+          if (reason === "expiry") vi.setSystemTime(Date.now() + 1000);
+          pending.resolve(reason === "refusal" ? "" : "type");
+        }
+        expect(await result).toBe("failed");
+        expect(await mac.done).toBeUndefined();
+        expect(steps).toEqual(reason === "wrong code" ? ["code"] : ["code", "mode"]);
+        expect(await join(page, link)).toBe("failed");
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+    15000,
+  );
+
+  it("burns a wrong ready challenge before the Mac prompt", async () => {
+    const displayed = vi.fn();
+    const page = await setup(browser, runtime.origin, displayed);
+    await page.evaluate(() => {
+      const send = RTCDataChannel.prototype.send;
+      Object.defineProperty(RTCDataChannel.prototype, "send", {
+        value(this: RTCDataChannel, value: string) {
+          const msg = JSON.parse(value);
+          msg.b = "A".repeat(22);
+          Reflect.apply(send, this, [JSON.stringify(msg)]);
+        },
+      });
+    });
+    const prompt = vi.fn<Prompt>(async () => "");
+    const { mac, link } = await invite(runtime.origin, prompt);
+    expect(await join(page, link)).toBe("failed");
+    expect(await mac.done).toBeUndefined();
+    expect(prompt).not.toHaveBeenCalled();
+    expect(displayed.mock.calls.length).toBe(0);
+  }, 15000);
+
+  it("does not send ready or show a code for a different remote certificate", async () => {
+    const displayed = vi.fn();
+    const page = await setup(browser, runtime.origin, displayed);
+    await page.evaluate(() => {
+      Object.defineProperty(RTCDtlsTransport.prototype, "getRemoteCertificates", {
+        value: () => [new ArrayBuffer(64)],
+      });
+    });
+    const prompt = vi.fn<Prompt>(async () => "");
+    const { mac, link } = await invite(runtime.origin, prompt);
+    expect(await join(page, link)).toBe("failed");
+    expect(await mac.done).toBeUndefined();
+    expect(prompt).not.toHaveBeenCalled();
+    expect(displayed.mock.calls.length).toBe(0);
+  }, 15000);
+});
