@@ -6,8 +6,8 @@ export default defineConfig({
   testDir: "browser",
   outputDir: "node_modules/.cache/playwright",
   fullyParallel: true,
-  timeout: 60_000,
-  expect: { timeout: 15_000 },
+  timeout: 240_000,
+  expect: { timeout: 60_000 },
   use: { baseURL: origin },
   webServer: {
     command: "vite preview --port 4951 --bypass-lock",

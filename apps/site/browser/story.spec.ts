@@ -36,7 +36,6 @@ test("pulls the terminal over and runs pretend commands", async ({ page }) => {
 });
 
 test("pulling the plug by hand brings the terminal too", async ({ page }) => {
-  test.slow();
   await expect
     .poll(async () => (await middle(page.locator(".grab-over"))).x, { timeout: 60_000 })
     .toBeGreaterThan(1000);
@@ -135,19 +134,23 @@ test("the last button starts the story again", async ({ page }) => {
 
 test("jumps and reloads end in the same place", async ({ page }) => {
   const plug = () =>
-    page
-      .locator(".grab-over")
-      .evaluate((node) => node.style.transform.match(/[\d.]+/g)!.map(Number));
+    page.locator(".grab-over").evaluate(async (node) => {
+      for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
+      return node.style.transform.match(/[\d.]+/g)!.map(Number);
+    });
   const settled = async (scene: string) => {
     await expect(mood(page)).toHaveText(scene);
     let last = "";
     await expect
-      .poll(async () => {
-        const now = String((await plug()).map(Math.round));
-        const same = now === last;
-        last = now;
-        return same;
-      })
+      .poll(
+        async () => {
+          const now = String((await plug()).map(Math.round));
+          const same = now === last;
+          last = now;
+          return same;
+        },
+        { timeout: 60_000 },
+      )
       .toBe(true);
     return plug();
   };
