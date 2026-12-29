@@ -129,3 +129,36 @@ h2 span {
     margin: 4px 0 0;
   }
 }
+
+.board {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr));
+  gap: 40px 32px;
+  margin: 20px 0 64px;
+}
+.board article {
+  padding: 0;
+}
+.board .shots {
+  gap: 12px;
+  margin-top: 12px;
+}
+.board .shots img {
+  border-radius: 6px;
+}
+h3 {
+  font-size: 18px;
+  line-height: 1.4;
+}
+header a {
+  color: inherit;
+}
+
+@media (max-width: 700px) {
+  .board .shots {
+    grid-template-columns: 1280fr 370fr;
+  }
+  .board .shots a:last-child {
+    width: auto;
+  }
+}
