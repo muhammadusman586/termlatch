@@ -95,8 +95,14 @@ test("shows connecting only when it takes a while", async ({ page, origin }) => 
       close() {}
     } as unknown as typeof WebSocket;
   });
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(1_000);
   await page.goto(`${origin}#${invite}`);
   await expect(page.locator("#wait")).toBeHidden();
+  await page.clock.runFor(299);
+  await expect(page.locator("#wait")).toBeHidden();
+  await page.clock.runFor(1);
+  await expect(page.locator("#wait")).toBeVisible();
   await expect(page.locator("#headline")).toHaveText("Reaching your Mac.");
   await expect(page.locator("#card")).toBeHidden();
 });

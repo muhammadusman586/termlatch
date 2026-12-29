@@ -8,6 +8,8 @@ on:
       - "packages/webrtc-check/**"
       - "packages/pairing/**"
       - "apps/signalling/**"
+      - "apps/agent/**"
+      - "packages/acceptance/**"
       - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
@@ -42,12 +44,15 @@ jobs:
           rtc=$(git diff --name-only HEAD^1 HEAD -- packages/webrtc-check packages/protocol packages/pairing apps/signalling vitest.config.ts "${shared[@]}")
           if [[ -f apps/web/package.json && -n "$web" ]]; then echo "web=true" >> "$GITHUB_OUTPUT"; fi
           if [[ -f packages/webrtc-check/package.json && -n "$rtc" ]]; then echo "rtc=true" >> "$GITHUB_OUTPUT"; fi
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+      - if: steps.suites.outputs.web == 'true' || steps.suites.outputs.rtc == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
-      - run: pnpm install --frozen-lockfile
+      - if: steps.suites.outputs.web == 'true' || steps.suites.outputs.rtc == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - if: steps.suites.outputs.web == 'true' || steps.suites.outputs.rtc == 'true'
+        run: pnpm install --frozen-lockfile
       - name: Web terminal in Chromium, Firefox and WebKit
         if: steps.suites.outputs.web == 'true'
         run: |
@@ -60,3 +65,32 @@ jobs:
           command -v lsof || sudo apt-get install -y lsof
           pnpm exec vitest run packages/webrtc-check/test/browsers.test.ts --reporter=verbose
           pnpm test:pairing
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Select acceptance tests
+        id: suites
+        run: |
+          shared=(package.json pnpm-lock.yaml pnpm-workspace.yaml patches .npmrc .nvmrc tsconfig.base.json .github/workflows/browsers.yml)
+          changed=$(git diff --name-only HEAD^1 HEAD -- apps/web apps/agent packages/protocol packages/acceptance "${shared[@]}")
+          if [[ -f packages/acceptance/package.json && -n "$changed" ]]; then echo "run=true" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.suites.outputs.run == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - if: steps.suites.outputs.run == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - if: steps.suites.outputs.run == 'true'
+        run: pnpm install --frozen-lockfile
+      - name: Real agent and page in Chromium, Firefox and WebKit
+        if: steps.suites.outputs.run == 'true'
+        run: |
+          pnpm --filter @termlatch/acceptance exec playwright install --with-deps --only-shell chromium firefox webkit
+          command -v lsof || sudo apt-get install -y lsof
+          pnpm --filter @termlatch/acceptance test

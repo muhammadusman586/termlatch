@@ -64,6 +64,7 @@ export function startMac(
   let approvalDeadline = 0;
   let approvalTimer: ReturnType<typeof setTimeout> | undefined;
   let ending: MacEnd | undefined;
+  let closeDeadline: ReturnType<typeof setTimeout> | undefined;
   const timer = setTimeout(
     () =>
       finish(
@@ -81,17 +82,20 @@ export function startMac(
   }
 
   function disconnected() {
+    if (closeDeadline) return closePeer();
     if (phase === "approving") return finish("phone-left");
     if (phase === "terminal") return finish("disconnected");
     stop();
   }
 
-  function notifyStopped() {
-    try {
-      channel?.sendMessage(JSON.stringify({ t: "stopped" } satisfies CheckMessage));
-    } catch {
-      return;
-    }
+  function closePeer() {
+    clearTimeout(closeDeadline);
+    closeDeadline = undefined;
+    const closing = pc;
+    pc = undefined;
+    channel?.close();
+    closing?.close();
+    done.resolve(result);
   }
 
   function finish(reason: MacEnd) {
@@ -99,14 +103,17 @@ export function startMac(
     ending = reason;
     forward = undefined;
     controller.abort(reason);
-    if (reason === "revoked") notifyStopped();
     clearTimeout(timer);
     clearTimeout(approvalTimer);
     key.fill(0);
     ws.close();
-    channel?.close();
-    pc?.close();
-    done.resolve(result);
+    if (reason !== "revoked" || !channel?.isOpen()) return closePeer();
+    closeDeadline = setTimeout(closePeer, 500);
+    try {
+      channel.sendMessage(JSON.stringify({ t: "stopped" } satisfies CheckMessage));
+    } catch {
+      closePeer();
+    }
   }
 
   function live() {

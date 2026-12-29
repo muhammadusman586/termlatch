@@ -9,6 +9,7 @@ import {
 import { frame, parseLink, hash, open, seal, nonce } from "./wire.ts";
 import { pageNetwork, STUN_SERVER } from "./network.ts";
 import { fingerprint } from "./dtls.ts";
+import { terminalSender } from "./sender.ts";
 import { iceSdp } from "./ice.ts";
 
 async function verify(pc: RTCPeerConnection, expected: string) {
@@ -214,21 +215,22 @@ export function connectTerminal(
   events: TerminalEvents,
 ) {
   const controller = new AbortController();
-  let channel: RTCDataChannel | undefined;
+  let sender: ReturnType<typeof terminalSender> | undefined;
   let ending: TerminalEnd | undefined;
   function end(reason: TerminalEnd) {
     ending ??= reason;
-    channel = undefined;
+    sender?.clear();
+    sender = undefined;
     controller.abort();
   }
   const done = pairPhone(
     showCode,
     controller.signal,
     (dc) => {
-      channel = dc;
+      sender = terminalSender(dc, () => end("lost"));
       dc.binaryType = "arraybuffer";
       dc.onmessage = ({ data }) => {
-        if (!channel) return;
+        if (!sender) return;
         try {
           if (readCheck(data)?.t === "stopped") return end("stopped");
           if (
@@ -246,25 +248,14 @@ export function connectTerminal(
     },
     () => events.accepted?.(),
   ).then((result) => {
-    channel = undefined;
+    sender?.clear();
+    sender = undefined;
     ending ??= result === "busy" || result === "failed" ? result : "lost";
     events.close(ending);
     return ending;
   });
   function send(data: string | Uint8Array<ArrayBuffer>) {
-    if (channel?.readyState !== "open") return;
-    try {
-      const bytes =
-        typeof data === "string"
-          ? new TextEncoder().encode(data).length
-          : data.byteLength;
-      if (bytes > MAX_FRAME_BYTES || channel.bufferedAmount > 512 * 1024)
-        return end("lost");
-      if (typeof data === "string") channel.send(data);
-      else channel.send(data);
-    } catch {
-      end("lost");
-    }
+    return sender?.send(data) ?? false;
   }
   return { send, close: () => end("closed"), done };
 }
