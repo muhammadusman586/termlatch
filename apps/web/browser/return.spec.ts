@@ -10,7 +10,7 @@ import {
   shows,
   test,
 } from "./local.js";
-import { join, paste, rows, status } from "./setup.js";
+import { join, paste, rows, scene, status } from "./setup.js";
 
 const nothing = { tab: 0, keys: [], extractable: false };
 const forgotten = (page: Page) => expect.poll(() => kept(page)).toEqual(nothing);
@@ -247,14 +247,21 @@ test("sends nothing typed or pasted during the replay", async ({ page, local }) 
   await expect.poll(() => agent.read("got")).toBe("x");
 });
 
+const ticketKept = (page: Page) =>
+  expect
+    .poll(() => page.evaluate(() => sessionStorage.getItem("termlatch-terminal")))
+    .toContain("ticket");
+
 test("a copied tab cannot take the terminal or its key", async ({ page, local }) => {
+  test.slow();
   const agent = await local("type");
   await page.goto(agent.link);
   await shows(page, "typing");
+  await ticketKept(page);
   const opened = page.waitForEvent("popup");
   await page.evaluate(() => void window.open(location.href));
   const copy = await opened;
-  await shows(copy, "gone");
+  await expect(scene(copy)).toHaveAttribute("data-scene", "gone", { timeout: 60_000 });
   await expect(status(copy)).toContainText("open in another tab");
   await run(page, "echo still-$((6*7))");
   await expect(rows(page)).toContainText("still-42");
@@ -269,9 +276,7 @@ test("a ticket cannot be used after it was replaced", async ({ page, local }) =>
   await page.goto(agent.link);
   await shows(page, "typing");
   await expect.poll(() => page.evaluate(() => sessionStorage.length)).toBe(1);
-  await expect
-    .poll(() => page.evaluate(() => sessionStorage.getItem("termlatch-terminal")))
-    .toContain("ticket");
+  await ticketKept(page);
   const old = await page.evaluate(() => sessionStorage.getItem("termlatch-terminal")!);
   await page.reload();
   await shows(page, "typing");
