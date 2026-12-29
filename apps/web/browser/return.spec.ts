@@ -81,6 +81,66 @@ test("carries on after a dropped connection", async ({ page, local }) => {
   expect(await beforeGrants(page)).toEqual([]);
 });
 
+for (const how of ["a drop", "a reload"]) {
+  test(`shows looking only when the Mac changed it during ${how}`, async ({
+    page,
+    agent,
+    origin,
+    problems,
+  }) => {
+    const ticket = (letter: string) => letter.repeat(42) + "A";
+    await join(page, agent, origin);
+    agent.grant("type");
+    agent.send({ t: "ticket", ticket: ticket("a") });
+    await shows(page, "typing");
+    await expect
+      .poll(() => page.evaluate(() => sessionStorage.getItem("termlatch-terminal")))
+      .toContain("ticket");
+    if (how === "a drop") agent.socket!.terminate();
+    else await page.reload();
+    await expect.poll(() => agent.of("resume").length).toBe(1);
+    agent.send({ t: "challenge", nonce: ticket("n") });
+    await expect.poll(() => agent.of("proof").length).toBe(1);
+    agent.send({ t: "ticket", ticket: ticket("b") });
+    agent.send({ t: "replay", epoch: 2, seq: 0, through: 0, cols: 80, rows: 24 });
+    await expect
+      .poll(() => agent.of("ack").at(-1))
+      .toEqual({ t: "ack", epoch: 2, seq: 0 });
+    agent.grant("view", 3);
+    await shows(page, "looking");
+    await expect(page.locator("#type")).toHaveAttribute("aria-disabled", "true");
+    await page.keyboard.type("x");
+    await expect(page.locator("#note")).toContainText("Your Mac allowed looking only");
+    expect(agent.input).toBe("");
+    allowDrops(problems);
+  });
+}
+
+test("leaves the ticket to the new page while a reload is slow", async ({
+  page,
+  agent,
+  origin,
+  problems,
+}) => {
+  await join(page, agent, origin);
+  agent.grant("type");
+  agent.send({ t: "ticket", ticket: "a".repeat(42) + "A" });
+  await shows(page, "typing");
+  await page.waitForTimeout(300);
+  await page.route(origin, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await route.continue();
+  });
+  await page.reload();
+  await expect.poll(() => agent.of("resume").length).toBe(1);
+  await page.waitForTimeout(300);
+  expect(agent.of("resume")).toEqual([
+    { t: "resume", v: 1, ticket: "a".repeat(42) + "A", seq: null },
+  ]);
+  agent.socket!.terminate();
+  allowDrops(problems);
+});
+
 test("draws everything again when an ack was lost", async ({ page, local }) => {
   const agent = await local("type");
   await page.goto(agent.link);
@@ -313,8 +373,9 @@ test("says when a reload would lose the terminal", async ({ page, local }) => {
   await expect(page.locator("#fragile")).toBeVisible();
   await expect(page.locator(".xterm-helper-textarea")).toBeFocused();
   await acked(page);
+  await page.evaluate(() => (window.cuts = 1));
   await drop(page);
-  await expect.poll(() => connections(page)).toBe(2);
+  await expect.poll(() => connections(page)).toBe(3);
   await shows(page, "typing");
   await run(page, "echo after-$((6*7))");
   await expect(rows(page)).toContainText("after-42");

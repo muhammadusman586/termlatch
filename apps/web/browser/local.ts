@@ -22,6 +22,7 @@ declare global {
     sockets: WebSocket[];
     sent: (string | number)[];
     held: (() => void)[] | undefined;
+    cuts: number | undefined;
   }
 }
 
@@ -79,6 +80,11 @@ export const watchSockets = (page: Page) =>
         super(url);
         window.sockets.push(this);
         window.sent.push("open");
+        this.addEventListener("open", () => {
+          if (!window.cuts) return;
+          window.cuts -= 1;
+          this.close();
+        });
         this.addEventListener("message", ({ data }) => {
           if (typeof data === "string" && data.includes('"grant"'))
             window.sent.push("grant");
