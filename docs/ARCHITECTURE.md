@@ -44,10 +44,15 @@ Messages are compact JWE with exactly `alg=dir` and `enc=A256GCM`. Other algorit
 
 1. Agent A registers R with an encrypted challenge `{v,r,role:"agent",kind:"challenge",a}`.
 2. Browser B decrypts it, creates attempt `b`, gathers all ICE candidates and sends an encrypted offer `{v,r,role:"browser",kind:"offer",a,b,sdp}`.
-3. A validates it, atomically reserves the invitation for the first valid offer and asks for approval outside the shared terminal. The default is deny, and view-only when allowed. The device name is an unverified label.
+3. A validates the offer and atomically reserves the invitation for the first valid offer. A second browser sees that the link is in use and gets no code.
 4. A sends an encrypted answer `{v,r,role:"agent",kind:"answer",a,b,offerHash,sdp}`, where `offerHash` is the SHA-256 of the offer SDP.
-5. Both check the DTLS fingerprints. B sends `ready` with both challenges.
-6. A consumes the invitation, grants the mode, closes signalling and discards K.
+5. Both check the DTLS fingerprints. B sends `ready` with both challenges. A verifies them on the reserved channel.
+6. Only then does A generate a fresh, uniformly random four-digit code (including leading zeros) and send it only over that channel. B displays it. Outside the shared terminal, the Mac asks the owner to enter the code shown on their own phone. The Mac never displays the expected code.
+7. After one correct entry, ask for view or type. Deny by default and prefer view when allowed. Recheck the reservation, channel and deadlines before granting access. Only after both checks succeed may A consume the invitation, close signalling, discard K and start a shell, send output or accept input.
+
+A mismatch, refusal, disconnect during approval, 60 seconds without completing approval or invitation expiry burns the reservation and invitation. Ignore late answers. Never transfer approval or a code to a new offer. Start over with a fresh link.
+
+The code checks which browser the owner is looking at. Device labels are unverified. A shared QR secret cannot independently identify the Mac to the phone. Keep the QR private. M0 keeps its local prompt.
 
 A wrong secret fails silently: no prompt, no shell. Invalid attempts do not consume the invitation. Replays are refused. Size, rate, room and IP limits apply.
 
