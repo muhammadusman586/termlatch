@@ -26,6 +26,7 @@ M0 uses a WebSocket on `127.0.0.1` instead of WebRTC. The terminal page talks to
 - `seq` counts the ordered stream events, which are output frames and `size` messages. A grant carries the current `seq`; each later stream event adds one. `ack` is cumulative and sent from xterm's write callback.
 - Every grant has a new epoch. The agent ignores input, resizes and acks from an older epoch.
 - `hello` names the pairing method and version. An unknown method is refused, never replaced by a weaker one. M0 knows only `loopback`.
+- `denied` means the owner said no. The agent sends it only after a valid invitation, then closes. A wrong, used or expired invitation gets no message.
 
 ## Rules for the stream
 

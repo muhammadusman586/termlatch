@@ -41,12 +41,17 @@ describe("client messages", () => {
 describe("agent messages", () => {
   it.each([
     { t: "grant", epoch: 1, mode: "view", seq: 0, cols: 80, rows: 24 },
+    { t: "denied" },
     { t: "size", cols: 100, rows: 30 },
     { t: "ping", id: 1 },
     { t: "gap" },
     { t: "exit", code: null, signal: 9 },
   ])("accepts $t", (message) => {
     expect(parseAgentMessage(JSON.stringify(message))).toEqual(message);
+  });
+
+  it("rejects a denial with a reason", () => {
+    expect(parseAgentMessage('{"t":"denied","reason":"expired"}')).toBeUndefined();
   });
 
   it("rejects an unknown mode", () => {
