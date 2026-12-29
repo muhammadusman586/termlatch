@@ -9,6 +9,7 @@
     "start": "node src/cli.ts"
   },
   "dependencies": {
+    "@termlatch/pairing": "workspace:*",
     "@termlatch/protocol": "workspace:*",
     "node-pty": "1.1.0",
     "ws": "8.23.4"

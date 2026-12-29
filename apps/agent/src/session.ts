@@ -1,4 +1,3 @@
-import { randomInt } from "node:crypto";
 import {
   MAX_FRAME_BYTES,
   decodeInput,
@@ -19,17 +18,20 @@ const initialSize = { cols: 80, rows: 24 };
 
 export function startSession(channel: Channel, mode: Mode, open: (size: Size) => Shell) {
   const shell = open(initialSize);
-  const epoch = randomInt(1, 0x100000000);
+  let epoch = 0;
+  let size = initialSize;
   let seq = 0;
   let paused = false;
   let stopped = false;
   let outstanding = 0;
   const pending = new Map<number, number>();
 
+  let closing: Promise<void> | undefined;
   function stop() {
-    if (stopped) return;
+    if (stopped) return closing;
     stopped = true;
-    shell.stop();
+    closing = shell.stop();
+    return closing;
   }
 
   function abort() {
@@ -76,12 +78,20 @@ export function startSession(channel: Channel, mode: Mode, open: (size: Size) =>
     if (message.t === "resize" && mode === "type") {
       if (pending.size >= 2 * windowEvents) return abort();
       const { cols, rows } = message;
-      shell.resize({ cols, rows });
+      size = { cols, rows };
+      shell.resize(size);
       stream({ t: "size", cols, rows });
     }
   }
 
-  channel.send({ t: "grant", mode, epoch, seq, ...initialSize });
+  function grant(next: Mode) {
+    if (stopped) return;
+    if (epoch === 0xffffffff) return abort();
+    mode = next;
+    channel.send({ t: "grant", mode, epoch: ++epoch, seq, ...size });
+  }
+
+  grant(mode);
   shell.onOutput((data) => {
     for (let i = 0; !stopped && i < data.length; i += MAX_FRAME_BYTES) {
       stream(data.subarray(i, i + MAX_FRAME_BYTES));
@@ -95,5 +105,5 @@ export function startSession(channel: Channel, mode: Mode, open: (size: Size) =>
     );
     channel.close();
   });
-  return { receive, stop };
+  return { receive, stop, grant };
 }
