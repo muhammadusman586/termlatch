@@ -34,7 +34,7 @@ export function createOver(wake: Wake): Part & { again(): void } {
   let laid = false;
   let shown = scrollY > 40 ? 1 : 0;
   let seated = false;
-  let arriving: number | undefined;
+  let arriving = false;
   let drag: Point | undefined;
   let hand: Point | undefined;
 
@@ -73,6 +73,11 @@ export function createOver(wake: Wake): Part & { again(): void } {
   }
 
   function step(times: number): void {
+    move(times);
+    greet();
+  }
+
+  function move(times: number): void {
     const p = progress();
     if (calm()) {
       shown = 1;
@@ -115,6 +120,12 @@ export function createOver(wake: Wake): Part & { again(): void } {
     else shell.sleep();
   }
 
+  function greet(): void {
+    if (!arriving || !seated || Math.abs(here.getBoundingClientRect().top) > 2) return;
+    arriving = false;
+    shell.focus();
+  }
+
   const style = (): CordLook =>
     slim()
       ? { tube: 4.8, wide: 7.6, gap: 6.2, plain: 30, pieces: 30 }
@@ -143,15 +154,8 @@ export function createOver(wake: Wake): Part & { again(): void } {
 
   function come(): void {
     here.scrollIntoView({ behavior: glide() });
-    clearTimeout(arriving);
-    if (!matchMedia("(pointer: fine)").matches) return;
-    arriving = window.setTimeout(
-      () => {
-        const { top } = here.getBoundingClientRect();
-        if (Math.abs(top) < innerHeight / 2) shell.focus();
-      },
-      calm() ? 0 : 1500,
-    );
+    arriving = matchMedia("(pointer: fine)").matches;
+    wake();
   }
 
   button.addEventListener("click", come);
@@ -188,6 +192,7 @@ export function createOver(wake: Wake): Part & { again(): void } {
     step,
     draw,
     again() {
+      arriving = false;
       scrollTo({ top: 0, behavior: "instant" });
       shown = calm() ? 1 : 0;
       wake(260);
