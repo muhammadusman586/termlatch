@@ -12,6 +12,7 @@
     "@termlatch/pairing": "workspace:*",
     "@termlatch/protocol": "workspace:*",
     "node-pty": "1.1.0",
+    "qr": "0.7.3",
     "ws": "8.23.4"
   },
   "devDependencies": {
