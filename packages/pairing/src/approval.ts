@@ -2,16 +2,19 @@ import { randomInt } from "node:crypto";
 import { stdin, stdout } from "node:process";
 import type { Mode } from "@termlatch/protocol";
 
-export type Prompt = (step: "code" | "mode", signal: AbortSignal) => Promise<string>;
+export type Prompt = (
+  step: "code" | "mode",
+  signal: AbortSignal,
+) => Promise<string | undefined>;
 
 export const readPrompt: Prompt = async (step, signal) => {
   if (!stdin.isTTY || !stdout.isTTY || signal.aborted) return "";
-  return new Promise<string>((resolve) => {
+  return new Promise<string | undefined>((resolve) => {
     const raw = stdin.isRaw;
     let input = "";
     const abort = () => finish("");
 
-    function finish(value: string) {
+    function finish(value: string | undefined) {
       signal.removeEventListener("abort", abort);
       stdin.off("data", data);
       stdin.off("end", abort);
@@ -23,14 +26,21 @@ export const readPrompt: Prompt = async (step, signal) => {
 
     function data(chunk: Buffer) {
       const typed = chunk.toString();
-      if (typed === "\x7f") {
-        input = input.slice(0, -1);
-        return;
+      if (typed.includes("\x03")) return finish(undefined);
+      if (!/^[a-z0-9\x08\x7f]*[\r\n]?$/.test(typed)) return abort();
+      for (const char of typed) {
+        if (char === "\r" || char === "\n") return finish(input);
+        if (char === "\x7f" || char === "\b") {
+          if (input) {
+            input = input.slice(0, -1);
+            stdout.write("\b \b");
+          }
+        } else {
+          if (input.length >= 64) return abort();
+          input += char;
+          stdout.write(char);
+        }
       }
-      if (!/^[a-z0-9]*[\r\n]?$/.test(typed)) return abort();
-      input += typed;
-      if (input.length > 5) return abort();
-      if (/[\r\n]$/.test(input)) finish(input.slice(0, -1));
     }
 
     stdin.setRawMode(true);
