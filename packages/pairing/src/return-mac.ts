@@ -138,7 +138,9 @@ export function returnPeer(
     key.fill(0);
     ws.close();
     const code = randomInt(10000).toString().padStart(4, "0");
-    send(returnFrame({ v: 1, t: "return-code", code }));
+    const seconds = Math.min(60, Math.ceil((deadline - Date.now()) / 1000));
+    if (seconds <= 0) return fail();
+    send(returnFrame({ v: 1, t: "return-code", code, seconds }));
     if (!connected()) return fail();
     const entry = await prompt("code", controller.signal);
     if (entry !== code || !certificate(offer.offer[1]) || !hooks.eligible(offer.seq))

@@ -467,4 +467,19 @@ export function returnCases(browser: () => Browser) {
     },
     15000,
   );
+  it("reports the Mac seconds left at proof, without restarting at sixty", async () => {
+    const f = await session(browser());
+    await begin(f.page, f.record, "proof");
+    await blocked(f.page);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 12000);
+    try {
+      await f.page.evaluate(() => window.trial.deliver(window.trial.heldFrame()));
+      await f.code.promise;
+      const { seconds } = await seen(f.page);
+      expect(seconds).toBeGreaterThan(0);
+      expect(seconds).toBeLessThanOrEqual(48);
+    } finally {
+      clock.mockRestore();
+    }
+  }, 15000);
 }

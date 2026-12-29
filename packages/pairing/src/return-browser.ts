@@ -39,7 +39,7 @@ function claim() {
   return { saved, window: current };
 }
 export function returnTerminal(
-  showCode: (code: string) => void,
+  showCode: (code: string, seconds: number) => void,
   events: TerminalEvents,
   screen?: Screen,
 ) {
@@ -124,7 +124,7 @@ export function returnTerminal(
     const msg = readReturn(data);
     if (phase === "code" && msg?.t === "return-code") {
       phase = "replace";
-      showCode(msg.code);
+      showCode(msg.code, msg.seconds);
       return;
     }
     if (phase === "replace" && msg?.t === "replace") {

@@ -16,6 +16,7 @@ export type Fault =
   | "none";
 export const seen = {
   code: 0,
+  seconds: 0,
   frames: 0,
   grant: 0,
   replay: 0,
@@ -81,7 +82,8 @@ export function begin(record: ReturnRecord, fault: Fault) {
   };
   let epoch = 0;
   const transport = returnTerminal(
-    (code) => {
+    (code, seconds) => {
+      seen.seconds = seconds;
       seen.code++;
       window.display(code);
     },

@@ -44,6 +44,7 @@ export const returnSchema = z.discriminatedUnion("t", [
   z.strictObject({
     ...control,
     t: z.literal("return-code"),
+    seconds: z.number().int().min(1).max(60),
     code: z.string().regex(/^[0-9]{4}$/),
   }),
   z.strictObject({ ...control, t: z.literal("pulse"), nonce }),
