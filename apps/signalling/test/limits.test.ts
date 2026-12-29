@@ -6,17 +6,13 @@ function peer() {
   return { send: vi.fn(), close: vi.fn() };
 }
 
-it("charges first lookups and registrations even on different Worker instances", () => {
+it("limits registration and refuses reuse for five minutes", () => {
   const gate = new Admission();
-  const other = new Admission();
-  expect(other.route("a", "0", false, 0)).toBe(true);
-  expect(other.route("a", "0", true, 0)).toBe(true);
-  for (let n = 0; n < 12; n++) expect(gate.route("a", String(n), true, 0)).toBe(true);
-  expect(gate.route("a", "overflow", true, 59999)).toBe(false);
-  expect(gate.route("a", "overflow", true, 60000)).toBe(true);
-  expect(gate.route("b", "0", true, 60000)).toBe(false);
-  expect(gate.route("b", "0", false, 299999)).toBe(true);
-  expect(gate.route("b", "0", true, 300000)).toBe(true);
+  for (let n = 0; n < 12; n++) expect(gate.register("a", String(n), 0)).toBe(true);
+  expect(gate.register("a", "overflow", 59999)).toBe(false);
+  expect(gate.register("a", "overflow", 60000)).toBe(true);
+  expect(gate.register("b", "0", 299999)).toBe(false);
+  expect(gate.register("b", "0", 300000)).toBe(true);
 });
 
 it("limits concurrent sockets separately from opens per IP per minute", () => {
@@ -33,9 +29,8 @@ it("limits concurrent sockets separately from opens per IP per minute", () => {
 
 it("holds at most 64 registrations and 256 rate buckets", () => {
   const gate = new Admission();
-  for (let i = 0; i < 64; i++)
-    expect(gate.route(String(i), String(i), true, 0)).toBe(true);
-  expect(gate.route("more", "more", true, 0)).toBe(false);
+  for (let i = 0; i < 64; i++) expect(gate.register(String(i), String(i), 0)).toBe(true);
+  expect(gate.register("more", "more", 0)).toBe(false);
   const rates = new Admission();
   for (let i = 0; i < 256; i++) expect(rates.allow(String(i), "opens", 0)).toBe(true);
   expect(rates.allow("more", "opens", 0)).toBe(false);

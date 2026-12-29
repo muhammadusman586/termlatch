@@ -10,6 +10,7 @@ export class RoomState {
   private agent: Peer | undefined;
   private browser: Peer | undefined;
   private challenge: string | undefined;
+  private expiry: ReturnType<typeof setTimeout> | undefined;
   private waiting: ReturnType<typeof setTimeout> | undefined;
   private expires = 0;
   private ended = false;
@@ -18,11 +19,13 @@ export class RoomState {
   private attempts = 0;
   private seen = new Set<string>();
 
+  constructor(private readonly onEnd?: () => void) {}
+
   register(agent: Peer, ttl = lifetime) {
     if (this.agent || this.ended) return false;
     this.agent = agent;
     this.expires = Date.now() + ttl;
-    setTimeout(() => this.end(), ttl);
+    this.expiry = setTimeout(() => this.end(), ttl);
     return true;
   }
 
@@ -94,6 +97,8 @@ export class RoomState {
   end() {
     if (this.ended) return;
     this.ended = true;
+    if (this.expiry !== undefined) clearTimeout(this.expiry);
+    this.onEnd?.();
     this.challenge = undefined;
     this.seen.clear();
     this.release();
