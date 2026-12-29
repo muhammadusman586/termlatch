@@ -79,6 +79,7 @@ test("stands still with reduced motion and still works", async ({ page }) => {
       .locator(".cord")
       .evaluate((node) => (node as HTMLCanvasElement).toDataURL().length);
   await show(page, ".out");
+  await expect(page.locator(".cord")).not.toHaveAttribute("style", /translateY\(0px\)/);
   const before = await still();
   await page.clock.runFor(1_000);
   await expect(page.locator(".count")).toHaveText("418 of 900");
