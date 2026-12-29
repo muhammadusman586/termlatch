@@ -95,8 +95,14 @@ test("shows connecting only when it takes a while", async ({ page, origin }) => 
       close() {}
     } as unknown as typeof WebSocket;
   });
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(1_000);
   await page.goto(`${origin}#${invite}`);
   await expect(page.locator("#wait")).toBeHidden();
+  await page.clock.runFor(299);
+  await expect(page.locator("#wait")).toBeHidden();
+  await page.clock.runFor(1);
+  await expect(page.locator("#wait")).toBeVisible();
   await expect(page.locator("#headline")).toHaveText("Reaching your Mac.");
   await expect(page.locator("#card")).toBeHidden();
 });
@@ -110,9 +116,11 @@ test("uses only the bundled fonts", async ({ page, agent, origin }) => {
       "/fonts/rounded-800.woff2",
       "/fonts/termlatch-mono.woff2",
     ]);
-  expect(
-    await page.evaluate(() => document.fonts.check('14.5px "Termlatch Mono"', "a│")),
-  ).toBe(true);
+  await expect
+    .poll(() =>
+      page.evaluate(() => document.fonts.check('14.5px "Termlatch Mono"', "a│")),
+    )
+    .toBe(true);
 });
 
 test("disconnects after one question", async ({ page, agent, origin }) => {
