@@ -54,8 +54,15 @@ encrypted challenge before gathering ICE. Both devices contact the single
   Hosted pairing exchanges numeric UDP host and server-reflexive candidates.
   It removes related addresses, omits private, link-local, loopback and mDNS
   names from outgoing candidates, and rejects those destinations on receipt
-  without resolving names. With no usable candidate, pairing stops. Same-LAN
-  devices may need NAT hairpinning, and networks that block UDP may fail.
+  without resolving names. With no usable candidate, pairing stops. The filter also excludes
+  the special-purpose blocks in the IANA [IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry.xhtml)
+  and [IPv6](https://www.iana.org/assignments/iana-ipv6-special-registry/iana-ipv6-special-registry.xhtml)
+  registries, including special anycast services.
+
+**Same Wi-Fi limit.** Hosted pairing does not share private LAN candidates.
+A phone on the same Wi-Fi may fail when the router cannot send traffic back
+through its own public address (NAT hairpinning). Networks blocking UDP may
+also fail. There is no automatic fallback to LAN addresses.
 
 ## Limits and prices
 
