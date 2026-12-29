@@ -65,7 +65,7 @@ html {
 
 body {
   height: 100%;
-  height: var(--seen-height, 100dvh);
+  height: 100dvh;
   margin: 0;
   overflow: hidden;
   background: linear-gradient(var(--field), var(--field-low));
@@ -107,7 +107,6 @@ button {
 
 .app {
   position: relative;
-  top: var(--seen-top, 0);
   height: 100%;
   overflow: hidden;
 }
@@ -328,52 +327,6 @@ kbd {
 
 [data-done] .xterm {
   height: auto;
-}
-
-.keys {
-  display: none;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 5px;
-  padding: 6px 5px;
-}
-
-.keys button {
-  height: 44px;
-  padding-bottom: 4px;
-  border-radius: 10px;
-  background: var(--cap);
-  color: var(--cap-ink);
-  font-size: 16px;
-  line-height: 1;
-  touch-action: none;
-  -webkit-touch-callout: none;
-  -webkit-user-select: none;
-  user-select: none;
-  box-shadow:
-    inset 0 1px 0 #ffffff80,
-    inset 0 -4px 0 var(--cap-side);
-}
-
-.keys button:active,
-.keys [aria-pressed="true"] {
-  padding: 2px 0 0;
-  background: var(--hot);
-  color: var(--hot-ink);
-  box-shadow: inset 0 3px 0 #0003;
-}
-
-@media (pointer: coarse) {
-  .keys {
-    display: grid;
-  }
-
-  .term .xterm-helper-textarea {
-    font-size: 16px;
-  }
-
-  .app {
-    container-type: size;
-  }
 }
 
 .lip {
@@ -685,35 +638,280 @@ kbd {
   }
 }
 
-@container (max-height: 300px) and (min-width: 761px) {
-  .work {
-    inset: 0;
-    grid-template-rows: minmax(0, 1fr);
-  }
-
-  .deck {
-    border-radius: 0;
-  }
-
-  .term {
-    margin: 0;
-  }
-
-  .term .xterm {
-    padding: 4px 12px;
-  }
-
-  .keys {
-    padding: 3px 5px;
-  }
-
-  .lip {
-    border-radius: 0;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .nudge {
     animation: none;
+  }
+}
+
+.app {
+  height: var(--tall, 100%);
+  transform: translateY(var(--top, 0));
+}
+
+.keys {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  background: var(--lip);
+  box-shadow: inset 0 1px 0 var(--lip-top);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.keys button {
+  height: 48px;
+  padding: 4px 2px;
+  touch-action: none;
+}
+
+.keys span {
+  display: grid;
+  place-items: center;
+  height: 40px;
+  padding-bottom: 4px;
+  border-radius: 9px;
+  background: var(--cap);
+  color: var(--cap-ink);
+  font-size: 16px;
+  line-height: 1;
+  box-shadow:
+    inset 0 1px 0 #ffffff80,
+    inset 0 -4px 0 var(--cap-side);
+}
+
+.keys i {
+  font-style: normal;
+  font-size: 18px;
+}
+
+.keys b {
+  display: none;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.keys svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.keys .shut,
+.keys [data-open] .open {
+  display: none;
+}
+
+.keys [data-open] .shut {
+  display: inline;
+}
+
+.keys .down span {
+  padding: 3px 0 0;
+  background: var(--cap-side);
+  box-shadow: inset 0 3px 0 #0003;
+}
+
+.keys[data-control] i {
+  display: none;
+}
+
+.keys[data-control] b {
+  display: block;
+}
+
+.keys[data-control] button:has(b) span {
+  box-shadow:
+    inset 0 1px 0 #ffffff80,
+    inset 0 -4px 0 var(--hot);
+}
+
+.keys[data-control] button.down:has(b) span {
+  box-shadow: inset 0 3px 0 #0003;
+}
+
+.keys [aria-pressed="true"] span {
+  padding: 3px 0 0;
+  background: var(--hot);
+  color: var(--hot-ink);
+  box-shadow: inset 0 3px 0 #0003;
+}
+
+.keys :focus-visible {
+  outline-offset: -3px;
+}
+
+@media (max-width: 351px) {
+  .keys [data-key="board"] {
+    display: none;
+  }
+}
+
+.term {
+  isolation: isolate;
+}
+
+[data-touch] .xterm-helper-textarea {
+  font-size: 16px !important;
+}
+
+[data-touch] .term {
+  touch-action: none;
+}
+
+[data-touch][data-scene="looking"] .term {
+  touch-action: pan-x;
+}
+
+[data-tight] :is(.cord, .grab, .lip .port) {
+  display: none;
+}
+
+[data-tight] .work {
+  inset: 0;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+[data-tight] .deck {
+  margin-top: 0;
+  border-radius: 0;
+}
+
+[data-tight] .lip {
+  border-radius: 0;
+}
+
+[data-tight] .term {
+  margin: 0;
+}
+
+[data-tight] .term .xterm {
+  padding: 4px 12px;
+}
+
+[data-tight] .keys button {
+  height: 44px;
+  padding: 3px 2px;
+}
+
+[data-tight] .keys span {
+  height: 38px;
+}
+
+[data-tight] .jack {
+  height: 44px;
+  padding: 4px 0 0;
+}
+
+[data-tight] .jack[aria-pressed="true"]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 50%;
+  width: 100vw;
+  height: 4px;
+  background: repeating-linear-gradient(
+    100deg,
+    #ff8e64 0 2px,
+    var(--hot) 2px 5px,
+    #a42616 5px 6px
+  );
+  pointer-events: none;
+}
+
+[data-tight] .jack[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 12px;
+  height: 8px;
+  margin-left: -6px;
+  border-radius: 0 3px 4px 4px;
+  background: var(--hot);
+  pointer-events: none;
+}
+
+[data-sideways] .deck {
+  grid-template-rows: minmax(0, 1fr) auto auto;
+}
+
+[data-sideways] .lip {
+  grid-row: 3;
+  grid-column: 1;
+  grid-template-columns: 48px 48px minmax(0, 1fr) auto;
+  height: 44px;
+  padding: 0 4px;
+}
+
+[data-sideways] .now {
+  display: none;
+}
+
+[data-sideways] .jack {
+  font-size: 16px;
+}
+
+[data-sideways] .end button {
+  min-height: 44px;
+  padding: 0 7px;
+  font-size: 15px;
+}
+
+[data-sideways] .keys {
+  z-index: 1;
+  grid-row: 3;
+  grid-column: 1;
+  justify-self: center;
+  width: calc(100% - 200px);
+  max-width: 512px;
+  background: none;
+  box-shadow: none;
+}
+
+[data-sideways] :is(.panel, .away) {
+  grid-row: 2;
+}
+
+[data-sideways] .note {
+  top: 0;
+}
+
+[data-sideways][data-asking] .keys {
+  display: none;
+}
+
+[data-sideways] .asked {
+  position: static;
+  display: flex;
+  padding: 0;
+  background: none;
+  color: inherit;
+  box-shadow: none;
+}
+
+[data-sideways] .asked b {
+  display: block;
+  margin-right: 8px;
+  font-size: 16px;
+}
+
+[data-sideways] .end .asked button {
+  min-height: 44px;
+  padding: 0 16px;
+  font-size: 16px;
+}
+
+[data-sideways] #ask[hidden] {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .keys span {
+    transition: background-color 0.08s;
   }
 }

@@ -68,11 +68,19 @@ const cord = createCord({
   onDrop: (port) => (port ? plug(port) : ask(true)),
 });
 
+const view = followViewport(root, () => keys.measure());
 const keys = createKeyRow({
   row: get("keys"),
   terminal: container,
-  press: (key, again) => terminal?.press(key, again) ?? false,
+  view,
+  press: (key) => terminal?.press(key) ?? false,
   toggleControl: () => terminal?.toggleControl(),
+  dropControl: () => terminal?.dropControl(),
+  openKeyboard: () => {
+    terminal?.closeKeyboard();
+    terminal?.focus();
+  },
+  closeKeyboard: () => terminal?.closeKeyboard(),
 });
 
 let state: PageState = { name: "connecting" };
@@ -161,8 +169,8 @@ function show(): void {
     note.textContent = spoken();
     note.hidden = false;
   }
-  status.textContent = spoken() + showDigits();
   if (use) terminal?.use(use);
+  status.textContent = spoken() + showDigits();
   cord.show(scene);
 }
 
@@ -252,7 +260,10 @@ function freshTerminal(): TerminalView {
     (data) => {
       if (terminal === view) session?.type(data);
     },
-    keys.control,
+    (on) => {
+      keys.control(on);
+      status.textContent = on ? "Control is on for the next key." : "Control is off.";
+    },
   );
   terminal = view;
   if (state.name === "returning" && root.dataset.scene === "returning") {
@@ -391,7 +402,6 @@ addEventListener("hashchange", () => {
   if (link) start(link);
 });
 
-followViewport(root);
 const first = firstLink ?? savedTerminal();
 if (first) start(first);
 else {

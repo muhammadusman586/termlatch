@@ -25,6 +25,13 @@ const extras = new Map([
   ["?", "\u007f"],
 ]);
 
+export const letters = new Map<Key, string>([
+  ["ArrowLeft", "C"],
+  ["ArrowDown", "Z"],
+  ["ArrowUp", "R"],
+  ["ArrowRight", "L"],
+]);
+
 export function sequence(key: Key, modes: Modes): string;
 export function sequence(key: string, modes: Modes): string | undefined;
 export function sequence(key: string, { control, application }: Modes) {

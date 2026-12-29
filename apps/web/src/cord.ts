@@ -68,7 +68,6 @@ export function createCord({ app, canvas, grab, ports, onDrop }: Parts): Cord {
   let held: Point | undefined;
   let left = 0;
   let running = false;
-  let span = 0;
 
   const working = () => work.includes(scene);
   const flat = () => !held && lying.includes(scene);
@@ -261,11 +260,7 @@ export function createCord({ app, canvas, grab, ports, onDrop }: Parts): Cord {
     grab.addEventListener("pointercancel", () => finish(false), { signal });
   });
 
-  new ResizeObserver(() => {
-    const steady = span === app.clientWidth && narrow.matches && working();
-    span = app.clientWidth;
-    if (rope.nodes.length) (steady ? wake : lay)();
-  }).observe(app);
+  new ResizeObserver(() => rope.nodes.length && lay()).observe(app);
   dark.addEventListener("change", () => rope.nodes.length && draw());
   void document.fonts.ready.then(() => rope.nodes.length && lay());
 
