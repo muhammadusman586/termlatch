@@ -5,7 +5,7 @@ import { createCord, type PortName } from "./cord.js";
 import { describe, type PageState, type Scene } from "./describe.js";
 import { narrow } from "./media.js";
 import { Pairing } from "./pairing.js";
-import { Session } from "./session.js";
+import { Session, type Refusal } from "./session.js";
 import { createTerminal, loadFonts, type TerminalView, type Use } from "./terminal.js";
 
 const RESIZE_DELAY_MS = 100;
@@ -44,6 +44,10 @@ const nexts: Partial<Record<Scene, [title: string, text: string]>> = {
     "On your Mac",
     "Press Ctrl+C, then run the command again. Never type digits you cannot see on your own screen.",
   ],
+};
+const refusals: Record<Refusal, string> = {
+  "too-big": "That paste was too big, so nothing was sent.",
+  busy: "That was not sent, because an earlier paste is still going.",
 };
 const openPorts: Scene[] = ["waiting", "accepted", "busy"];
 const asks: Scene[] = ["waiting", "code", "accepted"];
@@ -161,20 +165,25 @@ function hideNote(): void {
   mood.classList.remove("nudge");
 }
 
-function refuse(): void {
+function tell(text: string): void {
   hideNote();
-  note.textContent =
-    scene() === "looking"
-      ? "Your Mac allowed looking only. Run the command again to choose typing."
-      : "Nothing was sent. Plug into Type first.";
+  note.textContent = text;
   note.hidden = false;
-  status.textContent = note.textContent;
-  void mood.offsetWidth;
-  mood.classList.add("nudge");
+  status.textContent = text;
   noteTimer = setTimeout(() => {
     hideNote();
     status.textContent = spoken();
   }, NOTE_MS);
+}
+
+function refuse(): void {
+  tell(
+    scene() === "looking"
+      ? "Your Mac allowed looking only. Run the command again to choose typing."
+      : "Nothing was sent. Plug into Type first.",
+  );
+  void mood.offsetWidth;
+  mood.classList.add("nudge");
 }
 
 function plug(port: PortName): void {
@@ -219,6 +228,7 @@ function start(link: Link): void {
       });
     },
     onGap: () => {},
+    onRefused: (refusal: Refusal) => tell(refusals[refusal]),
   };
   session =
     link.kind === "pairing"

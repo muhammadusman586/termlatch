@@ -1,7 +1,7 @@
 import { MAX_INPUT_BYTES } from "@termlatch/protocol";
 import { expect } from "@playwright/test";
 import { invite } from "./fake-agent.js";
-import { join, rows, scene, status, test } from "./setup.js";
+import { join, paste, rows, scene, status, test } from "./setup.js";
 
 test("takes the invitation out of the address before connecting", async ({
   page,
@@ -113,15 +113,7 @@ test("sends a large paste whole, in order and bracketed", async ({
   agent.output("\u001b[?2004hready");
   await expect(rows(page)).toContainText("ready");
   const text = Array.from({ length: 6000 }, (_, i) => `${i} é漢`).join(" ");
-  await page.evaluate((value) => {
-    const data = new DataTransfer();
-    data.setData("text/plain", value);
-    const event = new ClipboardEvent("paste", { clipboardData: data, bubbles: true });
-    if (!event.clipboardData?.getData("text/plain")) {
-      Object.defineProperty(event, "clipboardData", { value: data });
-    }
-    document.querySelector(".xterm-helper-textarea")!.dispatchEvent(event);
-  }, text);
+  await paste(page, text);
   await expect.poll(() => agent.input).toBe(`\u001b[200~${text}\u001b[201~`);
   expect(agent.inputFrames.length).toBeGreaterThan(2);
   expect(

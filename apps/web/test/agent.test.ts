@@ -45,11 +45,12 @@ beforeEach(async () => {
   page = new Session({
     connect: (given) => {
       events = given;
-      return { send: (data) => toMac.push(data), close: () => {} };
+      return { send: (data) => toMac.push(data) > 0, close: () => {} };
     },
     screen: { write: (_data, done) => done(), resize: () => {} },
     onState: (state) => states.push(state),
     onGap: () => {},
+    onRefused: () => {},
   });
   mac = startSession(
     {

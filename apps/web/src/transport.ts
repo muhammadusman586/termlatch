@@ -6,7 +6,7 @@ export type TransportEvents = {
 };
 
 export interface Transport {
-  send(data: string | Uint8Array<ArrayBuffer>): void;
+  send(data: string | Uint8Array<ArrayBuffer>): boolean;
   close(): void;
 }
 

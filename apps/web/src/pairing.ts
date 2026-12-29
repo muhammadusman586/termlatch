@@ -1,6 +1,6 @@
 import type { TerminalEnd } from "@termlatch/pairing/browser";
 import type { Mode } from "@termlatch/protocol";
-import { Session, type Screen, type Size, type State } from "./session.js";
+import { Session, type Refusal, type Screen, type Size, type State } from "./session.js";
 import type { ConnectPairing } from "./webrtc.js";
 
 export type PairingState =
@@ -20,6 +20,7 @@ export type PairingOptions = {
   screen: Screen;
   onState(state: PairingState): void;
   onGap(): void;
+  onRefused(refusal: Refusal): void;
 };
 
 export class Pairing {
@@ -30,7 +31,7 @@ export class Pairing {
 
   constructor(options: PairingOptions) {
     this.#options = options;
-    const { connect, screen, onGap } = options;
+    const { connect, screen, onGap, onRefused } = options;
     this.#session = new Session({
       connect: (events) =>
         connect({
@@ -53,6 +54,7 @@ export class Pairing {
       },
       onState: (state) => this.#change(this.#translate(state)),
       onGap,
+      onRefused,
     });
   }
 

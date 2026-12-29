@@ -14,6 +14,7 @@ export function webSocket(url: string): Connect {
     return {
       send: (data) => {
         if (socket.readyState === WebSocket.OPEN) socket.send(data);
+        return true;
       },
       close: () => socket.close(),
     };
