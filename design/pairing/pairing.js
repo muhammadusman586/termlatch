@@ -46,7 +46,7 @@ function invite() {
   const box = document.createElement("div");
   box.className = "invite";
   box.append(drawQr(), ...texts.beside.map((text) => line(text)));
-  box.append(line(), line(texts.linkLabel), line(link.slice(0, free), "last"));
+  box.append(line(texts.linkLabel, "label"), line(link.slice(0, free), "last"));
   return [box, line(link.slice(free))];
 }
 
@@ -109,8 +109,9 @@ function begin() {
   screen.replaceChildren();
   print(invite());
   screen.scrollTop = 0;
+  frame.onload = null;
   frame.hidden = true;
-  frame.removeAttribute("src");
+  frame.src = "about:blank";
   buttons.open.hidden = false;
   set("link");
 }

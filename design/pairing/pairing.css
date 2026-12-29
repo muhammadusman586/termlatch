@@ -96,7 +96,7 @@ main {
   margin-top: 28px;
 }
 .screen {
-  height: calc(24 * 20px + 24px);
+  height: calc(24 * 16px + 24px);
   padding: 12px;
   overflow: auto;
   border-radius: 10px;
@@ -104,13 +104,13 @@ main {
   color: var(--text);
   box-shadow: 0 0 0 1px var(--edge);
   font:
-    13px/20px "Termlatch Mono",
+    13px/16px "Termlatch Mono",
     Menlo,
     monospace;
 }
 .screen .line {
   min-width: 80ch;
-  min-height: 20px;
+  min-height: 16px;
   white-space: pre;
 }
 .screen input {
@@ -126,7 +126,7 @@ main {
 .invite {
   position: relative;
   width: 80ch;
-  height: calc(23 * 20px);
+  height: calc(23 * 16px);
 }
 .invite canvas {
   position: absolute;
@@ -138,9 +138,13 @@ main {
   min-width: 0;
   margin-left: 46ch;
 }
+.invite .label,
 .invite .last {
   position: absolute;
   bottom: 0;
+}
+.invite .label {
+  bottom: 16px;
 }
 .body {
   position: relative;

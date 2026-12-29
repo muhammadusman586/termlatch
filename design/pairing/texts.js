@@ -59,7 +59,7 @@ const refusal = (reason) => [
 export const refused = {
   code: refusal("The digits did not match."),
   answer: refusal("Only view or type lets a phone in."),
-  time: refusal("There was no answer within a minute."),
+  time: refusal("There was no answer in time."),
   gone: refusal("The phone disconnected before you answered."),
 };
 

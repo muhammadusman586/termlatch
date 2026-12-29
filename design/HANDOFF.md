@@ -13,7 +13,7 @@ node design/serve.mjs
 | When | What                                                                                                        |
 | ---- | ----------------------------------------------------------------------------------------------------------- |
 | M0   | Connecting, waiting, denied, link used, link missing, typing, looking, disconnect, ended, lost. Both themes |
-| M1   | Start page, QR code, waiting screen that names the phone and counts down                                    |
+| M1   | Phone pairing, in [PAIRING.md](PAIRING.md). The QR code is printed in the terminal, so no start page        |
 | M2   | Phone key row, "Plug back in" for 60 seconds, the lost output notice                                        |
 
 M0 still needs the narrow layout, because a window on the Mac can be narrow. Do not show M1 or M2 parts early: M0 cannot reconnect.
@@ -44,7 +44,7 @@ M0 still needs the narrow layout, because a window on the Mac can be narrow. Do 
 
 ### New behaviour, not in PR #24
 
-1. **Disconnect.** A button in the lip, or pulling the plug more than 95 px from both ports. It asks once: "This stops the shell", Disconnect, Stay. Closing the socket ends the command. It needs its own state, so it does not read as a lost connection.
+1. **Disconnect.** A button in the lip, or pulling the plug more than 95 px from both ports. It asks once: "This stops the shell", Disconnect, Stay. Closing the socket ends the command. It needs its own state, so it does not read as a lost connection. On a narrow page the question is a strip, see [PAIRING.md](PAIRING.md).
 2. **Looking by choice.** After a `type` grant the plug can move to Look and back. This only stops input in the page. The Mac still allows typing, so never describe it as a permission.
 3. **Leaving the terminal by keyboard.** Tab belongs to the shell, so Ctrl+Shift+L moves focus to the lip. Say so in the terminal's `aria-description`.
 
