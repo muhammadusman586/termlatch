@@ -30,6 +30,7 @@ export function pairPhone(
   showCode: (code: string) => void,
   signal?: AbortSignal,
   attach?: (channel: RTCDataChannel) => void,
+  accepted?: () => void,
 ): Promise<Outcome> {
   const { origin, href } = location;
   const invite = parseLink(href, origin);
@@ -43,8 +44,14 @@ export function pairPhone(
   let pc: RTCPeerConnection | undefined;
   let dc: RTCDataChannel | undefined;
   let phase:
-    "challenge" | "gathering" | "answer" | "verifying" | "ready" | "code" | "ended" =
-    "challenge";
+    | "challenge"
+    | "gathering"
+    | "answer"
+    | "verifying"
+    | "ready"
+    | "code"
+    | "accepted"
+    | "ended" = "challenge";
   let a = "",
     b = "",
     offerHash = "";
@@ -82,7 +89,12 @@ export function pairPhone(
       showCode(msg.code);
       return;
     }
-    if (phase === "code" && msg?.t === "approved") {
+    if (phase === "code" && msg?.t === "accepted") {
+      phase = "accepted";
+      accepted?.();
+      return;
+    }
+    if (phase === "accepted" && msg?.t === "approved") {
       if (approved || !dc || dc.readyState !== "open") return fail();
       send({ t: "confirmed", text: "Phone connected" });
       approved = msg.mode;
@@ -188,10 +200,13 @@ export function pairPhone(
   return done.promise;
 }
 
-type TerminalEvents = {
+export type TerminalEnd = "stopped" | "lost" | "closed" | "failed" | "busy";
+
+export type TerminalEvents = {
+  accepted?(): void;
   text(message: string): void;
   binary(data: Uint8Array): void;
-  close(): void;
+  close(reason: TerminalEnd): void;
 };
 
 export function connectTerminal(
@@ -200,32 +215,41 @@ export function connectTerminal(
 ) {
   const controller = new AbortController();
   let channel: RTCDataChannel | undefined;
-  function close() {
+  let ending: TerminalEnd | undefined;
+  function end(reason: TerminalEnd) {
+    ending ??= reason;
     channel = undefined;
     controller.abort();
   }
-  const done = pairPhone(showCode, controller.signal, (dc) => {
-    channel = dc;
-    dc.binaryType = "arraybuffer";
-    dc.onmessage = ({ data }) => {
-      if (!channel) return;
-      try {
-        if (
-          typeof data === "string" &&
-          new TextEncoder().encode(data).length <= MAX_FRAME_BYTES
-        )
-          events.text(data);
-        else if (data instanceof ArrayBuffer && data.byteLength <= MAX_FRAME_BYTES)
-          events.binary(new Uint8Array(data));
-        else close();
-      } catch {
-        close();
-      }
-    };
-  }).then((result) => {
+  const done = pairPhone(
+    showCode,
+    controller.signal,
+    (dc) => {
+      channel = dc;
+      dc.binaryType = "arraybuffer";
+      dc.onmessage = ({ data }) => {
+        if (!channel) return;
+        try {
+          if (readCheck(data)?.t === "stopped") return end("stopped");
+          if (
+            typeof data === "string" &&
+            new TextEncoder().encode(data).length <= MAX_FRAME_BYTES
+          )
+            events.text(data);
+          else if (data instanceof ArrayBuffer && data.byteLength <= MAX_FRAME_BYTES)
+            events.binary(new Uint8Array(data));
+          else end("lost");
+        } catch {
+          end("lost");
+        }
+      };
+    },
+    () => events.accepted?.(),
+  ).then((result) => {
     channel = undefined;
-    events.close();
-    return result;
+    ending ??= result === "busy" || result === "failed" ? result : "lost";
+    events.close(ending);
+    return ending;
   });
   function send(data: string | Uint8Array<ArrayBuffer>) {
     if (channel?.readyState !== "open") return;
@@ -234,12 +258,13 @@ export function connectTerminal(
         typeof data === "string"
           ? new TextEncoder().encode(data).length
           : data.byteLength;
-      if (bytes > MAX_FRAME_BYTES || channel.bufferedAmount > 512 * 1024) return close();
+      if (bytes > MAX_FRAME_BYTES || channel.bufferedAmount > 512 * 1024)
+        return end("lost");
       if (typeof data === "string") channel.send(data);
       else channel.send(data);
     } catch {
-      close();
+      end("lost");
     }
   }
-  return { send, close, done };
+  return { send, close: () => end("closed"), done };
 }
