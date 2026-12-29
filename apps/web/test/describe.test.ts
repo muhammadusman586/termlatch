@@ -38,3 +38,22 @@ it("never calls looking by choice a permission", () => {
   expect(title).toBe("Looking only");
   expect(text.join()).not.toMatch(/allow|permi/i);
 });
+
+it.each([
+  ["code", { name: "code", code: "0472" }],
+  ["accepted", { name: "accepted" }],
+  ["failed", { name: "failed" }],
+  ["busy", { name: "busy" }],
+  ["revoked", { name: "revoked" }],
+  ["reaching", { name: "reaching" }],
+] as const)("describes %s without the digits", (scene, state) => {
+  const description = say(state);
+  expect(description.scene).toBe(scene);
+  expect(JSON.stringify(description)).not.toContain("0472");
+});
+
+it("says the cord came out when a paired page hears nothing from the Mac", () => {
+  expect(say({ name: "lost", granted: true, reason: "closed" }).title).toBe(
+    "The cord came out.",
+  );
+});

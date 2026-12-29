@@ -1,6 +1,7 @@
+import type { TerminalEnd } from "@termlatch/pairing/browser";
 import type { Mode } from "@termlatch/protocol";
 import { Session, type Screen, type Size, type State } from "./session.js";
-import type { ConnectPairing, PairingEnd } from "./webrtc.js";
+import type { ConnectPairing } from "./webrtc.js";
 
 export type PairingState =
   | { name: "connecting" }
@@ -25,7 +26,7 @@ export class Pairing {
   readonly #options: PairingOptions;
   readonly #session: Session;
   #state: PairingState = { name: "connecting" };
-  #end: PairingEnd | undefined;
+  #end: TerminalEnd | undefined;
 
   constructor(options: PairingOptions) {
     this.#options = options;

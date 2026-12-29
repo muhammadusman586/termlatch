@@ -43,7 +43,7 @@ beforeEach(() => {
   connectTerminal.mockImplementation(() => {
     expect(location.hash).toBe(pairing);
     replaceState(null, "", "/");
-    return { send: vi.fn(), close: vi.fn(), done: new Promise(() => {}) };
+    return { send: vi.fn(), close: vi.fn() };
   });
 });
 
@@ -80,17 +80,8 @@ it.each([`#${invite}`, pairing])(
   },
 );
 
-it.each([
-  ["type", "lost"],
-  ["view", "lost"],
-  ["closed", "lost"],
-  ["lost", "lost"],
-  ["stopped", "stopped"],
-  ["busy", "busy"],
-  ["failed", "failed"],
-])("keeps early events in order and reads %s as %s", async (outcome, end) => {
-  const done = Promise.withResolvers<string>();
-  connectTerminal.mockReturnValue({ send: vi.fn(), close: vi.fn(), done: done.promise });
+it("keeps early events in order until the session listens", async () => {
+  connectTerminal.mockReturnValue({ send: vi.fn(), close: vi.fn() });
   const { webRtc } = await import("../src/webrtc.js");
   const connect = webRtc();
   const [showCode, terminal] = connectTerminal.mock.calls[0]!;
@@ -101,11 +92,8 @@ it.each([
   expect(events.seen).toEqual([]);
   await Promise.resolve();
   terminal.accepted();
-  terminal.close();
-  done.resolve(outcome);
-  await done.promise;
-  await Promise.resolve();
-  expect(events.seen).toEqual(["0427", "grant", "accepted", end]);
+  terminal.close("stopped");
+  expect(events.seen).toEqual(["0427", "grant", "accepted", "stopped"]);
 });
 
 it("clears the link and fails quietly when pairing refuses to start", async () => {

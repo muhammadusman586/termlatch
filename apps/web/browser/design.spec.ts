@@ -152,6 +152,34 @@ test("disconnects after one question", async ({ page, agent, origin }) => {
   await expect(page.locator("#ask")).toBeHidden();
 });
 
+test("asks in a strip that keeps Look and Type on a phone", async ({
+  page,
+  agent,
+  origin,
+}) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await type(page, agent, origin);
+  const size = await page.locator("#terminal").boundingBox();
+  await page.locator("#ask").click();
+  const strip = page.locator("#asked");
+  await expect(strip.getByText("This stops the shell on your Mac.")).toBeVisible();
+  await expect(page.locator("#mood")).toHaveText("Typing");
+  await expect(page.locator("#look")).toBeVisible();
+  await expect(page.locator("#type")).toBeVisible();
+  await expect(page.locator("#leave")).toBeFocused();
+  const box = (await strip.boundingBox())!;
+  const lip = (await page.locator(".lip").boundingBox())!;
+  expect([box.x, box.width]).toEqual([0, 390]);
+  expect(box.y).toBe(lip.y + lip.height);
+  for (const name of ["#leave", "#stay"]) {
+    expect((await page.locator(name).boundingBox())!.height).toBe(48);
+  }
+  expect(await page.locator("#terminal").boundingBox()).toEqual(size);
+  await page.keyboard.press("Escape");
+  await expect(strip).toBeHidden();
+  await expect(textarea(page)).toBeFocused();
+});
+
 test("looking by choice sends nothing typed", async ({ page, agent, origin }) => {
   await type(page, agent, origin);
   await page.locator("#look").click();

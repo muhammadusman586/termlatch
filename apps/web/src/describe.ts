@@ -1,7 +1,17 @@
+import type { PairingState } from "./pairing.js";
 import type { State } from "./session.js";
+
+export type PageState =
+  State | PairingState | { name: "no-invite" } | { name: "reaching" };
 
 export type Scene =
   | "connecting"
+  | "reaching"
+  | "code"
+  | "accepted"
+  | "failed"
+  | "busy"
+  | "revoked"
   | "waiting"
   | "denied"
   | "refused"
@@ -21,11 +31,10 @@ export type Description = {
 };
 
 const again = "Run the command again on your Mac for a new link.";
+const slow =
+  "If this takes more than a few seconds, check that the command is still running.";
 
-export function describe(
-  state: State | { name: "no-invite" },
-  holding = false,
-): Description {
+export function describe(state: PageState, holding = false): Description {
   const scene = sceneOf(state, holding);
   switch (state.name) {
     case "no-invite":
@@ -41,10 +50,58 @@ export function describe(
       return {
         scene,
         title: "Reaching your Mac.",
+        text: [slow],
+        mood: "",
+      };
+    case "reaching":
+      return {
+        scene,
+        title: "Reaching your Mac.",
+        text: ["Next, four digits appear here. You type them on your Mac.", slow],
+        mood: "",
+      };
+    case "code":
+      return {
+        scene,
+        title: "Type this on your Mac.",
+        text: ["In the terminal window where you ran the command. Then press return."],
+        mood: "",
+      };
+    case "accepted":
+      return {
+        scene,
+        title: "The digits match.",
         text: [
-          "If this takes more than a few seconds, check that the command is still running.",
+          "Answer view or type on your Mac. The terminal then opens here by itself.",
         ],
         mood: "",
+      };
+    case "failed":
+      return {
+        scene,
+        title: "It did not plug in.",
+        text: [
+          "Each link gets one try, and this one is over. No terminal was opened. Look at the terminal on your Mac for the reason.",
+        ],
+        mood: "",
+      };
+    case "busy":
+      return {
+        scene,
+        title: "This link is taken.",
+        text: [
+          "Another device or tab opened it first, so this page gets no digits and no terminal.",
+        ],
+        mood: "",
+      };
+    case "revoked":
+      return {
+        scene,
+        title: "Your Mac pulled the plug.",
+        text: [
+          "The command was stopped there and this screen was cleared. Run it again on your Mac for a new link.",
+        ],
+        mood: "Not connected",
       };
     case "waiting":
       return {
@@ -103,7 +160,7 @@ export function describe(
   }
 }
 
-function sceneOf(state: State | { name: "no-invite" }, holding: boolean): Scene {
+function sceneOf(state: PageState, holding: boolean): Scene {
   switch (state.name) {
     case "no-invite":
       return "missing";
