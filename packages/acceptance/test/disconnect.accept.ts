@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { alive, launchAgent, listeners, running } from "./support/agent.ts";
+import { alive, launchAgent, listeners, pidsOf, running } from "./support/agent.ts";
 import {
   browserNames,
   expectPage,
@@ -86,6 +86,8 @@ describe.each(browserNames)("%s: Disconnect and Look or Type", (name) => {
         }
         for (const command of [...jobs, detached])
           expect(await waitUntil(() => running(command), 8000), command).toBe(true);
+        const detachedPids = pidsOf(detached);
+        expect(detachedPids).toHaveLength(1);
 
         if (index === 0) {
           await page.locator("#ask").click();
@@ -103,7 +105,9 @@ describe.each(browserNames)("%s: Disconnect and Look or Type", (name) => {
         expect(await waitUntil(() => !alive(shells[0]!), 3000)).toBe(true);
         for (const command of jobs)
           expect(await waitUntil(() => !running(command), 3000), command).toBe(true);
-        expect(running(detached)).toBe(true);
+        expect(alive(detachedPids[0]!), `${detached} (pid ${detachedPids[0]}) died`).toBe(
+          true,
+        );
         expect(listeners([agent.pid])).toEqual([]);
       });
     },

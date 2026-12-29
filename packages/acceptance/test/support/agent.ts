@@ -44,12 +44,17 @@ export function childrenOf(pid: number): number[] {
   return result.stdout.split("\n").filter(Boolean).map(Number);
 }
 
+export function pidsOf(command: string): number[] {
+  const result = spawnSync("pgrep", ["-f", command], { encoding: "utf8" });
+  if (result.error) throw result.error;
+  if (result.status === 1) return [];
+  if (result.status !== 0)
+    throw new Error(`pgrep failed (${result.status}): ${result.stderr}`);
+  return result.stdout.split("\n").filter(Boolean).map(Number);
+}
+
 export function running(command: string): boolean {
-  try {
-    return execFileSync("pgrep", ["-f", command], { encoding: "utf8" }).trim() !== "";
-  } catch {
-    return false;
-  }
+  return pidsOf(command).length > 0;
 }
 
 export function alive(pid: number): boolean {
