@@ -1,4 +1,5 @@
 import {
+  MAX_FRAME_BYTES,
   PROTOCOL_VERSION as v,
   parseSignal,
   readCheck,
@@ -26,6 +27,7 @@ export type Outcome = Mode | "busy" | "failed";
 export function pairPhone(
   showCode: (code: string) => void,
   signal?: AbortSignal,
+  attach?: (channel: RTCDataChannel) => void,
 ): Promise<Outcome> {
   const invite = parseLink(location.href, location.origin);
   history.replaceState(null, "", "/");
@@ -77,10 +79,15 @@ export function pairPhone(
       return;
     }
     if (phase === "code" && msg?.t === "approved") {
-      if (approved) return fail();
+      if (approved || !dc || dc.readyState !== "open") return fail();
       send({ t: "confirmed", text: "Phone connected" });
       approved = msg.mode;
       key.fill(0);
+      if (attach) {
+        clearTimeout(timer);
+        ws.onerror = ws.onclose = ws.onmessage = null;
+        attach(dc);
+      }
       return;
     }
     fail();
@@ -166,4 +173,61 @@ export function pairPhone(
   ws.onerror = fail;
   ws.onclose = disconnected;
   return done.promise;
+}
+
+type TerminalEvents = {
+  text(message: string): void;
+  binary(data: Uint8Array): void;
+  close(): void;
+};
+
+export function connectTerminal(
+  showCode: (code: string) => void,
+  events: TerminalEvents,
+) {
+  if (location.hostname !== "127.0.0.1") throw new Error("Local origin required");
+  const controller = new AbortController();
+  let channel: RTCDataChannel | undefined;
+  function close() {
+    channel = undefined;
+    controller.abort();
+  }
+  const done = pairPhone(showCode, controller.signal, (dc) => {
+    channel = dc;
+    dc.binaryType = "arraybuffer";
+    dc.onmessage = ({ data }) => {
+      if (!channel) return;
+      try {
+        if (
+          typeof data === "string" &&
+          new TextEncoder().encode(data).length <= MAX_FRAME_BYTES
+        )
+          events.text(data);
+        else if (data instanceof ArrayBuffer && data.byteLength <= MAX_FRAME_BYTES)
+          events.binary(new Uint8Array(data));
+        else close();
+      } catch {
+        close();
+      }
+    };
+  }).then((result) => {
+    channel = undefined;
+    events.close();
+    return result;
+  });
+  function send(data: string | Uint8Array<ArrayBuffer>) {
+    if (channel?.readyState !== "open") return;
+    try {
+      const bytes =
+        typeof data === "string"
+          ? new TextEncoder().encode(data).length
+          : data.byteLength;
+      if (bytes > MAX_FRAME_BYTES || channel.bufferedAmount > 512 * 1024) return close();
+      if (typeof data === "string") channel.send(data);
+      else channel.send(data);
+    } catch {
+      close();
+    }
+  }
+  return { send, close, done };
 }

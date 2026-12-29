@@ -29,6 +29,9 @@ importers:
 
   apps/agent:
     dependencies:
+      '@termlatch/pairing':
+        specifier: workspace:*
+        version: link:../../packages/pairing
       '@termlatch/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
