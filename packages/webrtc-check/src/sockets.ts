@@ -44,21 +44,23 @@ export async function observe(
 ): Promise<{ added: Socket[]; agentPid: number }> {
   const server = await startServer(bindAddress);
   const browser = await (browserName === "webkit" ? webkit : chromium).launch();
-  const page = await browser.newPage();
-  await page.goto(`http://127.0.0.1:${server.port}/`);
-  await new Promise((r) => setTimeout(r, 500));
-  const before = new Set(snapshot().map(key));
-  const run = runPage(page, 2500);
-  await new Promise((r) => setTimeout(r, 1800));
-  const during = snapshot();
-  const result = await run;
-  if (result.error) throw new Error(result.error);
-  await browser.close();
-  await server.close();
-  return {
-    added: during.filter((s) => !before.has(key(s)) && relevant(s, process.pid)),
-    agentPid: process.pid,
-  };
+  try {
+    const page = await browser.newPage();
+    let during: Socket[] = [];
+    await page.exposeFunction("captureSockets", () => {
+      during = snapshot();
+    });
+    await page.goto(`http://127.0.0.1:${server.port}/`);
+    const before = new Set(snapshot().map(key));
+    const result = await runPage(page, 0);
+    if (result.error) throw new Error(result.error);
+    return {
+      added: during.filter((s) => !before.has(key(s)) && relevant(s, process.pid)),
+      agentPid: process.pid,
+    };
+  } finally {
+    await Promise.all([browser.close(), server.close()]);
+  }
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

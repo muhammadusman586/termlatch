@@ -21,6 +21,7 @@ export interface TestServer {
 export async function startServer(bindAddress: string | null): Promise<TestServer> {
   const agents: AgentSide[] = [];
   const server = createServer(async (req, res) => {
+    res.setHeader("Connection", "close");
     const url = req.url ?? "/";
     if (req.method === "GET" && url === "/") {
       res.writeHead(200, { "content-type": "text/html" }).end(html);

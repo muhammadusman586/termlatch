@@ -23,6 +23,7 @@ describe.each<BrowserName>(["chromium", "webkit"])(
       const { added, agentPid } = await observe(browser, "127.0.0.1");
       const agentSockets = added.filter((s) => s.pid === String(agentPid));
       expect(agentSockets.length).toBeGreaterThan(0);
+      expect(agentSockets.some((s) => s.proto === "UDP")).toBe(true);
       for (const socket of agentSockets)
         expect(socket.name).toMatch(/^127\.0\.0\.1:\d+$/);
     }, 60000);

@@ -89,6 +89,7 @@ window.runCheck = async function runCheck(timeoutMs, holdMs) {
       result.framesSent++;
     }
     await Promise.race([finished, deadline("agent frames")]);
+    await window.captureSockets?.();
     if (holdMs) await sleep(holdMs);
   } catch (error) {
     result.error = String(error && error.message ? error.message : error);
