@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-screen="start">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The long cord · Termlatch</title>
+    <link rel="stylesheet" href="../shared/base.css" />
+    <link rel="stylesheet" href="cord.css" />
+  </head>
+  <body>
+    <main class="app">
+      <canvas class="cord" aria-hidden="true"></canvas>
+
+      <section class="start" data-on="start">
+        <header>
+          <b>Termlatch</b>
+          <button type="button" data-do="theme" data-theme-name>Dark</button>
+        </header>
+        <div class="opening">
+          <h1>Your terminal, on a very long cord.</h1>
+          <p>Plug any browser into a shell on your Mac. Go on, pull the cord.</p>
+          <button type="button" class="command" data-do="copy">
+            <code>termlatch</code><span class="copy">Copy</span>
+          </button>
+        </div>
+        <div class="toy">
+          <div class="handset">
+            <div class="glass">
+              <p>harbor <i>retry-queue</i> % pnpm test</p>
+              <p><b>✓</b> clock.test.ts 36ms</p>
+              <p><b>✓</b> store.test.ts 158ms</p>
+              <p><b>✓</b> queue.test.ts 588ms</p>
+              <p>&nbsp;</p>
+              <p>Tests <b>41 passed</b></p>
+              <p>&nbsp;</p>
+              <p>harbor <i>retry-queue</i> % <u>&nbsp;</u></p>
+            </div>
+            <span class="port" data-port="toy"></span>
+          </div>
+        </div>
+        <dl class="places">
+          <div>
+            <dt>Run it on your Mac</dt>
+            <dd>The command prints a code to scan and a link.</dd>
+          </div>
+          <div>
+            <dt>Open it anywhere</dt>
+            <dd>Scan the code or open the link. It works once, for five minutes.</dd>
+          </div>
+          <div>
+            <dt>Answer your Mac</dt>
+            <dd>Allow typing or looking only. Just pressing Enter means no.</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="wait" data-on="wait">
+        <div class="words">
+          <h1>Almost plugged in.</h1>
+          <p>Your Mac wants to know if <b>iPhone, Safari</b> is you. Answer there.</p>
+          <p class="left">
+            <span><b data-bind="wait-left">4:41</b> until the link stops working</span>
+            <button type="button" data-do="start">Cancel</button>
+          </p>
+        </div>
+        <div class="mac">
+          <span class="port" data-port="wait"></span>
+          <p>Your Mac is showing</p>
+          <div>iPhone, Safari wants a new shell here.</div>
+          <div class="answers">
+            <button type="button" data-do="live">
+              <kbd>t</kbd><span>let it type</span>
+            </button>
+            <button type="button" data-do="look">
+              <kbd>v</kbd><span>look only</span>
+            </button>
+            <button type="button" data-do="deny"><kbd>↵</kbd><span>no</span></button>
+          </div>
+        </div>
+      </section>
+
+      <section class="work" data-on="live look lost">
+        <div class="deck">
+          <div class="term"></div>
+          <div class="gone" data-on="lost">
+            <div>
+              <h2>The cord came out.</h2>
+              <p>
+                Connection lost. The shell is still running on your Mac, and you can plug
+                back in for <b><span data-bind="lost-left">48</span> seconds</b>.
+              </p>
+            </div>
+            <button type="button" class="big" data-do="retry">
+              <span class="idle">Plug back in</span
+              ><span class="busy">Reconnecting…</span>
+            </button>
+          </div>
+          <div class="lip">
+            <strong class="mood">
+              <span data-on="live">Typing</span>
+              <span data-on="look">Looking only</span>
+              <span data-on="lost">Not connected</span>
+            </strong>
+            <button type="button" class="jack" data-do="look" data-mode="look">
+              <span class="port" data-port="look"></span>Look
+            </button>
+            <button type="button" class="jack" data-do="live" data-mode="live">
+              <span class="port" data-port="live"></span>Type
+            </button>
+            <div class="end" data-on="live look">
+              <button type="button" data-unasked data-do="ask">Disconnect</button>
+              <span data-asked hidden>
+                <button type="button" class="big" data-do="leave">Disconnect</button>
+                <button type="button" data-do="stay">Stay</button>
+              </span>
+            </div>
+          </div>
+        </div>
+        <div class="keys" data-on="live">
+          <button type="button" data-key="Escape">esc</button>
+          <button type="button" data-key="Tab">tab</button>
+          <button type="button" data-key="Control" aria-pressed="false">ctrl</button>
+          <button type="button" data-key="ArrowLeft" aria-label="Left">←</button>
+          <button type="button" data-key="ArrowDown" aria-label="Down">↓</button>
+          <button type="button" data-key="ArrowUp" aria-label="Up">↑</button>
+          <button type="button" data-key="ArrowRight" aria-label="Right">→</button>
+        </div>
+      </section>
+
+      <section class="ended" data-on="ended">
+        <h1>Unplugged.</h1>
+        <p>
+          You are disconnected. To come back, run <code>termlatch</code> on your Mac
+          again.
+        </p>
+        <button type="button" class="big" data-do="start">Back to start</button>
+      </section>
+
+      <div class="grab" aria-hidden="true"></div>
+    </main>
+    <script type="module" src="cord.js"></script>
+  </body>
+</html>
