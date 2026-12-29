@@ -52,7 +52,7 @@ test("asks for the full link after a reload or without one", async ({
   await expect(scene(page)).toHaveAttribute("data-scene", "missing");
   await page.goto(`${origin}#short`);
   await expect(scene(page)).toHaveAttribute("data-scene", "missing");
-  expect(page.url()).toBe(origin);
+  await expect(page).toHaveURL(origin);
   expect(agent.of("hello")).toHaveLength(1);
 });
 
