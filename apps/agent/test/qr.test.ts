@@ -37,7 +37,7 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllEnvs());
 
-async function launch() {
+async function launch(...options: string[]) {
   ensureHelper();
   const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
   onTestFinished(() => {
@@ -52,7 +52,7 @@ async function launch() {
   if (!address || typeof address === "string") throw Error("Missing loopback port");
   const origin = "http://127.0.0.1:" + address.port;
   const cli = fileURLToPath(new URL("../src/rtc.ts", import.meta.url));
-  const pty = spawn(process.execPath, [cli, origin], {
+  const pty = spawn(process.execPath, [cli, origin, ...options], {
     cols: display.columns,
     rows: display.rows,
     name: "xterm-256color",
@@ -105,32 +105,45 @@ function pixels(terminal: Terminal, background: number) {
   return { width, height: width, data };
 }
 
-it("decodes the visible 80×24 WebRTC QR back to the printed link on both themes", async () => {
-  const { text, link } = await launch();
-  const terminal = new Terminal({ cols: 80, rows: 24, allowProposedApi: true });
-  onTestFinished(() => terminal.dispose());
-  await new Promise<void>((resolve) => terminal.write(text, resolve));
-  const buffer = terminal.buffer.active;
-  expect(buffer.baseY).toBe(0);
-  for (const [row, note] of instructions.entries()) {
-    expect(buffer.getLine(row)!.translateToString(true, 47) === note).toBe(true);
-  }
-  expect(
-    buffer.getLine(21)!.translateToString(true, 47) === "Or open this private link:",
-  ).toBe(true);
-  expect(buffer.getLine(22)!.translateToString(true, 47) === link.slice(0, 33)).toBe(
-    true,
-  );
-  const visible = Array.from({ length: 24 }, (_, y) =>
-    buffer.getLine(y)!.translateToString(true),
-  ).join("");
-  expect(visible.includes(link)).toBe(true);
-  for (const background of [255, 0]) {
-    expect(decodeQR(pixels(terminal, background), { timeLimit: Infinity }) === link).toBe(
+const returnNotes = [
+  "",
+  "If supported, a dropped phone",
+  "can come back within a minute",
+  "with new digits. Wrong digits",
+  "on return stop the shell.",
+];
+
+it.each([false, true])(
+  "decodes the visible 80×24 QR on both themes with return %s",
+  async (allowReturn) => {
+    const { text, link } = await launch(...(allowReturn ? ["--return"] : []));
+    const terminal = new Terminal({ cols: 80, rows: 24, allowProposedApi: true });
+    onTestFinished(() => terminal.dispose());
+    await new Promise<void>((resolve) => terminal.write(text, resolve));
+    const buffer = terminal.buffer.active;
+    expect(buffer.baseY).toBe(0);
+    const notes = [...instructions, ...(allowReturn ? returnNotes : [])];
+    for (let row = 0; row < 21; row++) {
+      const note = notes[row] ?? "";
+      expect(buffer.getLine(row)!.translateToString(true, 47) === note).toBe(true);
+    }
+    expect(
+      buffer.getLine(21)!.translateToString(true, 47) === "Or open this private link:",
+    ).toBe(true);
+    expect(buffer.getLine(22)!.translateToString(true, 47) === link.slice(0, 33)).toBe(
       true,
     );
-  }
-});
+    const visible = Array.from({ length: 24 }, (_, y) =>
+      buffer.getLine(y)!.translateToString(true),
+    ).join("");
+    expect(visible.includes(link)).toBe(true);
+    for (const background of [255, 0]) {
+      expect(
+        decodeQR(pixels(terminal, background), { timeLimit: Infinity }) === link,
+      ).toBe(true);
+    }
+  },
+);
 
 it("puts the link on its own line when there is room", () => {
   const text = invitationText(example, { ...display, columns: 120, rows: 30 });
@@ -155,4 +168,12 @@ it("prints plain text without colour support or when colour is disabled", () => 
   expect(invitationText(example, { ...display, hasColors: () => false })).toBe(plain);
   vi.stubEnv("NO_COLOR", "1");
   expect(invitationText(example, display)).toBe(plain);
+});
+
+it("adds the warning above the plain link only when requested", () => {
+  const plain = { ...display, hasColors: () => false };
+  expect(invitationText(example, plain, false)).toBe(heading + "\n" + example + "\n");
+  expect(invitationText(example, plain, true)).toBe(
+    heading.replace("stop.", "stop.\n" + returnNotes.join("\n")) + "\n" + example + "\n",
+  );
 });

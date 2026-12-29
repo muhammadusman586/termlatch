@@ -3,12 +3,15 @@ set -eu
 root="${HOME:?}/.local/share/termlatch"
 bin="$HOME/.local/bin/termlatch"
 fail() { echo "$1" >&2; exit 1; }
-[[ $# -le 1 ]] || fail "Unexpected arguments. Run termlatch help."
+if [[ $# -gt 1 ]]; then
+  [[ $# == 2 && $1 == phone && $2 == --return ]] || fail "Unexpected arguments. Run termlatch help."
+fi
 [[ -f "$root/.termlatch-install" && ! -L "$root" ]] || fail "Reinstall Termlatch from a clone."
 case "${1-local}" in
   help|--help)
     echo "termlatch          Open a local terminal in your browser
 termlatch phone    Pair via TERMLATCH_HOSTED_ORIGIN (HTTPS)
+termlatch phone --return    Allow a return with new digits within a minute
 termlatch --version
 termlatch uninstall"
     exit ;;
@@ -30,4 +33,5 @@ import { pathToFileURL } from 'node:url'
 const {pageNetwork} = await import(pathToFileURL(process.argv[2]+'/packages/pairing/src/network.ts'))
 if (!pageNetwork(process.env.TERMLATCH_HOSTED_ORIGIN).hosted) process.exit(1)
 JS
-exec node "$root/apps/agent/src/rtc.ts" "$TERMLATCH_HOSTED_ORIGIN"
+shift
+exec node "$root/apps/agent/src/rtc.ts" "$TERMLATCH_HOSTED_ORIGIN" "$@"

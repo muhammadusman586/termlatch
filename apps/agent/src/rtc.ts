@@ -90,7 +90,12 @@ export function startRtcTerminal(
 }
 
 if (import.meta.main) {
-  const origin = process.argv[2];
+  const [origin, option, ...extra] = process.argv.slice(2);
+  const allowReturn = option === "--return" || option === "--phone-return";
+  if (extra.length || (option !== undefined && !allowReturn)) {
+    process.stderr.write("Unexpected arguments. Run termlatch help.\n");
+    process.exit(1);
+  }
   if (!origin || !process.stdin.isTTY || !process.stdout.isTTY)
     throw Error("Run in a terminal with an allowed signalling origin");
   let pendingLine = false;
@@ -101,7 +106,7 @@ if (import.meta.main) {
   const agent = startRtcTerminal(
     origin,
     (link) => {
-      const text = invitationText(link, process.stdout);
+      const text = invitationText(link, process.stdout, allowReturn);
       pendingLine = !text.endsWith("\n");
       process.stdout.write(text);
     },
@@ -111,7 +116,7 @@ if (import.meta.main) {
     },
     startShell,
     (mode) => process.stdout.write(connected[mode].join("\n") + "\n"),
-    process.argv[3] === "--phone-return"
+    allowReturn
       ? { prompt: readReturnPrompt, notice: (text) => process.stdout.write(text + "\n") }
       : undefined,
   );

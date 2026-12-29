@@ -22,7 +22,7 @@ A copied ticket alone cannot authorize access. Compromised same-origin code coul
 
 ## Attended WebRTC return (opt-in, page integration pending)
 
-The Mac accepts `--phone-return` after the signalling origin. Only use it with a trusted page and an owner at the Mac. Without the flag, browser support or a saved enrolment receipt, a disconnect stops the shell. The existing page has no return screens yet.
+Use `termlatch phone --return` with the same approved HTTPS origin as `termlatch phone`. The Mac gives you one try at the new digits within a minute of a drop. Wrong digits stop the shell. Returning cannot increase access. Only use it with a trusted page and an owner at the Mac. Without the flag, browser support or a saved enrolment receipt, a disconnect stops the shell. The existing page has no return screens yet.
 
 The page imports `connectTerminal` and `returnTerminal` from `@termlatch/pairing/browser`. Both expose `send`, `close` and `done`.
 

@@ -13,16 +13,26 @@ const beside = [
   "Press Ctrl+C here to stop.",
 ];
 
+const withReturn = [
+  ...beside,
+  "",
+  "If supported, a dropped phone",
+  "can come back within a minute",
+  "with new digits. Wrong digits",
+  "on return stop the shell.",
+];
+
 const linkLabel = "Or open this private link:";
 
 const reset = "\x1b[0m";
 
 type Display = Pick<NodeJS.WriteStream, "columns" | "rows" | "hasColors">;
 
-export function invitationText(link: string, display: Display) {
+export function invitationText(link: string, display: Display, allowReturn = false) {
+  const notes = allowReturn ? withReturn : beside;
   const plain = [
     "Open this on your phone.",
-    ...beside.slice(1),
+    ...notes.slice(1),
     "",
     "Open this private link:",
     link,
@@ -50,7 +60,11 @@ export function invitationText(link: string, display: Display) {
   if (width > columns || height >= rows) return plain;
 
   const linkRows = Math.ceil(link.length / columns);
-  if (beside.some((line) => width + 2 + line.length > columns)) return plain;
+  if (
+    notes.length > height - 2 ||
+    notes.some((line) => width + 2 + line.length > columns)
+  )
+    return plain;
   const wrap = height + linkRows > rows;
   if (wrap && width + 2 + link.length > (rows - height + 1) * columns) return plain;
 
@@ -61,7 +75,7 @@ export function invitationText(link: string, display: Display) {
     const cells = matrix[y]!.map((top, x) =>
       top ? (lower?.[x] ? "█" : "▀") : lower?.[x] ? "▄" : " ",
     );
-    const note = y / 2 === height - 2 ? linkLabel : beside[y / 2];
+    const note = y / 2 === height - 2 ? linkLabel : notes[y / 2];
     lines.push(colours + cells.join("") + reset + (note ? "  " + note : ""));
   }
 

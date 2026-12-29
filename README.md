@@ -46,6 +46,10 @@ from an updated clone to replace the copy. Keep personal files outside it.
   only your own request on the Mac. Press Ctrl+C there to stop.
 - Run `termlatch phone` only after setting `TERMLATCH_HOSTED_ORIGIN` to
   the approved [trial address](docs/HOSTING.md). Hosting defaults to off.
+  By default a dropped phone stops the shell. With a compatible page,
+  `termlatch phone --return` lets you approve a return on the Mac within one
+  minute. Wrong return digits stop the shell. The current page does not
+  support [phone return](docs/RECONNECT.md) yet.
 - Use `termlatch help` or `termlatch --version` for usage or the installed commit.
 - Run `~/.local/bin/termlatch uninstall` to remove the link and private copy,
   including dependencies. Shared pnpm caches are left alone.

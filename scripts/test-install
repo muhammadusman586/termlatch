@@ -38,5 +38,18 @@ child.execFile = (cmd,[address],callback) => {
 syncBuiltinESMExports();
 JS
 NODE_OPTIONS="--import=./mock.mjs" termlatch < /dev/null | grep -F "local page served"
+cat > "$HOME/.local/share/termlatch/apps/agent/src/rtc.ts" <<'JS'
+import assert from "node:assert/strict";
+assert.deepEqual(process.argv.slice(2), ["https://phone.invalid", ...(process.env.EXPECT_RETURN ? ["--return"] : [])]);
+console.log("phone command forwarded");
+JS
+export TERMLATCH_HOSTED_ORIGIN=https://phone.invalid
+termlatch phone | grep -F "phone command forwarded"
+EXPECT_RETURN=1 termlatch phone --return | grep -F "phone command forwarded"
+echo 'process.exit(0)' > "$HOME/.local/share/termlatch/apps/agent/src/rtc.ts"
+if termlatch phone --unknown || termlatch phone --return extra ||
+   termlatch phone --return --return || termlatch --return ||
+   TERMLATCH_HOSTED_ORIGIN= termlatch phone --return ||
+   TERMLATCH_HOSTED_ORIGIN=http://127.0.0.1:9000 termlatch phone --return; then exit 1; fi
 termlatch uninstall
 [[ ! -L .local/bin/termlatch && ! -e .local/share/termlatch ]]
