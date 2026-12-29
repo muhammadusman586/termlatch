@@ -1,3 +1,6 @@
+import { attended } from "../../../apps/agent/src/attended.ts";
+import type { Shell } from "../../../apps/agent/src/shell.ts";
+import { readReturn, returnFrame, MAX_FRAME_BYTES } from "@termlatch/protocol";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
@@ -137,6 +140,106 @@ async function peers(browser: Browser, race = false) {
   return { ...f, prompt, approved, receive, record, start };
 }
 
+async function session(browser: Browser) {
+  const f = await fixture(browser);
+  const control = new AbortController();
+  const approval = Promise.withResolvers<string>();
+  const prompt = vi.fn(() => approval.promise);
+  const code = Promise.withResolvers<string>();
+  const page = await f.tab(code.resolve);
+  const first = Promise.withResolvers<ReturnRecord>();
+  const notices: string[] = [];
+  let output!: Parameters<Shell["onOutput"]>[0];
+  const shell: Shell = {
+    onOutput(fn) {
+      output = fn;
+    },
+    onExit() {},
+    stop: vi.fn(async () => {}),
+    pause: vi.fn(),
+    resume: vi.fn(),
+    resize: vi.fn(),
+    write: vi.fn(),
+  };
+  const owner = attended(
+    f.origin,
+    "type",
+    {
+      signal: control.signal,
+      close: () => control.abort(),
+      send(data) {
+        const msg = readReturn(data);
+        if (msg?.t === "replace") first.resolve(msg.record);
+      },
+    },
+    () => shell,
+    prompt,
+    (text) => notices.push(text),
+  );
+  onTestFinished(owner.stop);
+  owner.receive(returnFrame({ v: 1, t: "key", phone: f.phone }));
+  const record = await first.promise;
+  owner.receive(
+    await f.page.evaluate((value) => window.trial.save(value, () => true), record),
+  );
+  for (let seq = 1; seq <= 33; seq++) {
+    output(Buffer.alloc(MAX_FRAME_BYTES, seq));
+    owner.receive(JSON.stringify({ t: "ack", epoch: 1, seq }));
+  }
+  control.abort();
+  await vi.waitFor(() => expect(f.rooms.length).toBe(1), { timeout: 3000 });
+  async function approve(fault: Fault) {
+    await begin(page, record, fault);
+    approval.resolve(await code.promise);
+  }
+  async function ended() {
+    await owner.done;
+    expect(shell.stop).toHaveBeenCalledOnce();
+    expect(shell.write).not.toHaveBeenCalled();
+    expect(shell.resume).not.toHaveBeenCalled();
+    expect(notices.some((text) => text.startsWith("Phone returned"))).toBe(false);
+    expect(prompt).toHaveBeenCalledOnce();
+  }
+  async function refuseBoth() {
+    const pending = await page.evaluate(() => window.trial.replacement());
+    if (!pending || pending.generation !== 2) throw Error("No replacement");
+    await vi.waitFor(() =>
+      expect(f.rooms.every((room) => room.agent.readyState === 3)).toBe(true),
+    );
+    const count = f.rooms.length;
+    await Promise.all(
+      [record, pending].map(async (value) => {
+        const retry = await f.tab();
+        await begin(retry, value, "none");
+        await retry.waitForFunction(() => window.trial.seen.closed, null, {
+          timeout: 3000,
+        });
+        expect(await seen(retry)).toMatchObject({
+          code: 0,
+          frames: 0,
+          grant: 0,
+          replay: 0,
+        });
+      }),
+    );
+    expect(f.rooms.length).toBe(count);
+    expect(prompt).toHaveBeenCalledOnce();
+  }
+  return {
+    ...f,
+    record,
+    owner,
+    shell,
+    notices,
+    code,
+    approval,
+    approve,
+    ended,
+    refuseBoth,
+    page,
+  };
+}
+
 export function returnCases(browser: () => Browser) {
   beforeAll(async () => {
     bundle = (
@@ -226,4 +329,104 @@ export function returnCases(browser: () => Browser) {
     expect(room.answers).toBe(1);
     expect(await seen(loser)).toMatchObject({ code: 0, frames: 0, replay: 0, grant: 0 });
   }, 15000);
+  it.each([
+    "replace",
+    "saved",
+    "replay",
+    "window1",
+    "window2",
+    "final-ack",
+    "granted",
+  ] as const)(
+    "ends the shell and rejects both generations after a cut at %s",
+    async (fault) => {
+      const f = await session(browser());
+      await f.approve(fault);
+      await blocked(f.page);
+      if (fault === "saved" || fault === "granted")
+        await f.page.evaluate(() => window.trial.disconnect());
+      await f.ended();
+      const state = await seen(f.page);
+      expect(state.frames).toBe(
+        {
+          replace: 0,
+          saved: 0,
+          replay: 0,
+          window1: 16,
+          window2: 32,
+          "final-ack": 33,
+          granted: 33,
+        }[fault],
+      );
+      expect(state.replay).toBe(fault === "replace" || fault === "saved" ? 0 : 1);
+      await f.refuseBoth();
+    },
+    20000,
+  );
+
+  it("opens one fresh window only after the Mac accepts the grant receipt and rejects both generations at expiry", async () => {
+    const f = await session(browser());
+    await f.approve("none");
+    await vi.waitFor(() => expect(f.shell.resume).toHaveBeenCalledOnce(), {
+      timeout: 6000,
+    });
+    expect(await seen(f.page)).toMatchObject({ frames: 33, grant: 1 });
+    await f.page.evaluate(() => window.trial.disconnect());
+    await vi.waitFor(() => expect(f.rooms.length).toBe(2), { timeout: 3000 });
+    expect(f.shell.stop).not.toHaveBeenCalled();
+    const replacement = await f.page.evaluate(() => window.trial.replacement());
+    if (!replacement) throw Error("No replacement");
+    expect(f.rooms[1]!.room === replacement.r).toBe(true);
+    const delayed = await f.tab();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 61000);
+    try {
+      await begin(delayed, replacement, "none");
+      await f.owner.done;
+    } finally {
+      clock.mockRestore();
+    }
+    expect(f.shell.stop).toHaveBeenCalledOnce();
+    expect(f.rooms[1]!.answers).toBe(0);
+    await f.refuseBoth();
+  }, 20000);
+
+  it.each(["phone", "Mac"] as const)(
+    "refuses a paused %s waking after the owner prompt expires",
+    async (side) => {
+      const f = await session(browser());
+      await begin(f.page, f.record, "none");
+      const digits = await f.code.promise;
+      if (side === "phone") await f.page.evaluate(() => window.trial.wakeLate());
+      const clock =
+        side === "Mac"
+          ? vi.spyOn(Date, "now").mockReturnValue(Date.now() + 61000)
+          : undefined;
+      try {
+        f.approval.resolve(digits);
+        await f.ended();
+      } finally {
+        clock?.mockRestore();
+      }
+      expect(await seen(f.page)).toMatchObject({ frames: 0, replay: 0, grant: 0 });
+    },
+    15000,
+  );
+  it.each(["saved", "granted"] as const)(
+    "rejects a delayed %s receipt on Mac wake before the timer runs",
+    async (fault) => {
+      const f = await session(browser());
+      await f.approve(fault);
+      await blocked(f.page);
+      const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 61000);
+      try {
+        await f.page.evaluate(() => window.trial.deliver(window.trial.heldFrame()));
+        await f.ended();
+      } finally {
+        clock.mockRestore();
+      }
+      expect((await seen(f.page)).frames).toBe(fault === "saved" ? 0 : 33);
+      await f.refuseBoth();
+    },
+    15000,
+  );
 }

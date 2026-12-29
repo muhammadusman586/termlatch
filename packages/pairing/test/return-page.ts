@@ -10,6 +10,7 @@ export type Fault =
   | "replay"
   | "window1"
   | "window2"
+  | "final-ack"
   | "granted"
   | "partition"
   | "none";
@@ -89,7 +90,8 @@ export function begin(record: ReturnRecord, fault: Fault) {
         seen.frames++;
         if (
           (fault === "window1" && seen.frames === 16) ||
-          (fault === "window2" && seen.frames === 32)
+          (fault === "window2" && seen.frames === 32) ||
+          (fault === "final-ack" && seen.frames === 33)
         ) {
           seen.blocked = true;
           channel.close();
