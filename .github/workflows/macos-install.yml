@@ -3,14 +3,15 @@ name: macOS install
 on:
   pull_request:
     paths:
-      - "apps/agent/**"
-      - "**/package.json"
-      - "pnpm-lock.yaml"
+      - "apps/agent/src/shell.ts"
+      - "apps/agent/package.json"
+      - "scripts/check-macos-install.mjs"
+      - ".github/workflows/macos-install.yml"
+      - "package.json"
       - "pnpm-workspace.yaml"
       - ".npmrc"
       - ".nvmrc"
-      - "patches/**"
-      - "!docs/evidence/**"
+      - "patches/node-pty*"
 
 permissions:
   contents: read
@@ -22,7 +23,7 @@ concurrency:
 jobs:
   install:
     runs-on: macos-latest
-    timeout-minutes: 5
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
