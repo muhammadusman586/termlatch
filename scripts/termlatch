@@ -1,0 +1,33 @@
+#!/bin/bash
+set -eu
+root="${HOME:?}/.local/share/termlatch"
+bin="$HOME/.local/bin/termlatch"
+fail() { echo "$1" >&2; exit 1; }
+[[ $# -le 1 ]] || fail "Unexpected arguments. Run termlatch help."
+[[ -f "$root/.termlatch-install" && ! -L "$root" ]] || fail "Reinstall Termlatch from a clone."
+case "${1-local}" in
+  help|--help)
+    echo "termlatch          Open a local terminal in your browser
+termlatch phone    Pair via TERMLATCH_HOSTED_ORIGIN (HTTPS)
+termlatch --version
+termlatch uninstall"
+    exit ;;
+  --version) echo "termlatch $(cat "$root/.termlatch-install")"; exit ;;
+  uninstall)
+    [[ "$(readlink "$bin")" == "$root/scripts/termlatch" ]] || fail "Unexpected launcher."
+    rm "$bin"
+    rm -rf "$root"
+    exit ;;
+  phone)
+    [[ -n "${TERMLATCH_HOSTED_ORIGIN:-}" ]] || fail "Set TERMLATCH_HOSTED_ORIGIN to your approved HTTPS address first." ;;
+  local) [[ $# == 0 ]] || fail "Run termlatch without arguments for local use." ;;
+  *) fail "Unknown command. Run termlatch help." ;;
+esac
+node -e 'process.exit(process.versions.node.split(".")[0] === "24" ? 0 : 1)' 2>/dev/null || fail "Termlatch needs Node 24 on PATH."
+if [[ $# == 0 ]]; then exec node "$root/apps/agent/src/cli.ts"; fi
+node --input-type=module - "$root" 2>/dev/null <<'JS' || fail "Use a canonical HTTPS address without a trailing slash."
+import { pathToFileURL } from 'node:url'
+const {pageNetwork} = await import(pathToFileURL(process.argv[2]+'/packages/pairing/src/network.ts'))
+if (!pageNetwork(process.env.TERMLATCH_HOSTED_ORIGIN).hosted) process.exit(1)
+JS
+exec node "$root/apps/agent/src/rtc.ts" "$TERMLATCH_HOSTED_ORIGIN"

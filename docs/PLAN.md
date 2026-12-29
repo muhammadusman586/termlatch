@@ -1,16 +1,21 @@
 # Plan
 
-Each milestone must pass before the next one is released.
+Nothing is released before its own milestone test passes.
 
-## First: the landing page
+## First release
 
-The owner made this the top priority on 29 December 2026 (#53). It comes before the milestones that are still open. Fixes to work already in review continue.
+On 29 December 2026 the owner asked Plum to treat Termlatch as Plum's own product and complete it. The first release is done when the owner can use it from a phone:
 
-- One page: what Termlatch does, a pretend terminal to try, how pairing keeps it safe, and what works today.
-- It keeps the long cord look and claims only what has been tested.
-- It lives in `apps/site`, apart from the terminal page, and never connects to a Mac.
-- Order: story and two first screens, the owner picks one, the whole design, the owner's yes, then the build and tests.
-- Putting it online needs the owner's yes.
+1. The landing page is online and tested (#53).
+2. A reload brings the local terminal back (#11).
+3. One command installs and starts it, one removes it (#16).
+4. Esc, Tab, Ctrl and arrows work on a phone (#13).
+5. A phone that loses its connection comes back within a minute, after a fresh code on the Mac (#11).
+6. The pairing page is hosted and a real phone passes the M1 test on two networks (#10).
+
+Work on 2 to 5 may run at the same time and does not wait for the phone trial. Hosting the terminal service, signing in to accounts and paid services still need the owner.
+
+After the first release: shared typing (#14), the short code (#15), the always-on agent (#17) and the relay (#12). The link and QR already cover pairing, and an always-on agent needs its own security review. Networks that block direct connections stay unsupported until the relay exists.
 
 ## Milestones
 

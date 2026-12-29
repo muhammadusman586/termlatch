@@ -1,0 +1,41 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+if ! node -e 'process.exit(process.versions.node.split(".")[0] === "24" ? 0 : 1)' 2>/dev/null; then
+  echo "Install Node 24 and put it on PATH first." >&2
+  exit 1
+fi
+if [[ "$(pnpm --version)" != 10.* ]]; then
+  echo "Install pnpm 10 first." >&2
+  exit 1
+fi
+root="${HOME:?}/.local/share/termlatch"
+bin="$HOME/.local/bin/termlatch"
+if [[ -L "$root" || ( -e "$root" && ! -f "$root/.termlatch-install" ) ||
+      ( ( -e "$bin" || -L "$bin" ) && "$(readlink "$bin" || true)" != "$root/scripts/termlatch" ) ]]; then
+  echo "Refusing to replace an unrelated installation." >&2
+  exit 1
+fi
+mkdir -p "$HOME/.local/bin" "$HOME/.local/share"
+stage=$(mktemp -d "$HOME/.local/share/.termlatch.XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
+mkdir "$stage/new"
+revision=$(git rev-parse HEAD)
+git archive "$revision" | tar -xf - -C "$stage/new"
+(
+  cd "$stage/new"
+  pnpm install --frozen-lockfile --package-import-method=copy
+  pnpm --filter @termlatch/web build
+  node scripts/check-macos-install.mjs
+  node -e "import('./apps/agent/src/rtc.ts')"
+  echo "$revision" > .termlatch-install
+)
+if [[ ! -L "$bin" ]]; then ln -s "$root/scripts/termlatch" "$bin"; fi
+if [[ -d "$root" ]]; then mv "$root" "$stage/previous"; fi
+if ! mv "$stage/new" "$root"; then
+  if [[ -d "$stage/previous" ]]; then mv "$stage/previous" "$root"; fi
+  exit 1
+fi
+
+echo "Installed $bin. For this shell run: export PATH=\"\$HOME/.local/bin:\$PATH\""

@@ -1,0 +1,42 @@
+#!/bin/bash
+set -euo pipefail
+testHome=$(mktemp -d)
+trap 'rm -rf "$testHome"' EXIT
+export HOME="$testHome/Mac home"
+export PATH="$HOME/.local/bin:$PATH"
+mkdir -p "$HOME"
+git clone -q --local . "$HOME/test clone"
+cd "$HOME/test clone"
+./scripts/install
+./scripts/install
+cd "$HOME"
+mv "test clone" moved
+termlatch help
+termlatch --version | grep -F "$(git -C moved rev-parse HEAD)"
+if termlatch unknown || termlatch help extra || TERMLATCH_HOSTED_ORIGIN= termlatch phone ||
+   TERMLATCH_HOSTED_ORIGIN=http://127.0.0.1:9000 termlatch phone ||
+   PATH=/usr/bin:/bin "$HOME/.local/bin/termlatch"; then exit 1; fi
+mkdir wrong
+printf '#!/bin/sh\nexit 1\n' > wrong/node
+chmod +x wrong/node
+if PATH="$HOME/wrong:$PATH" termlatch; then exit 1; fi
+cat > mock.mjs <<'JS'
+import child from "node:child_process";
+import {syncBuiltinESMExports} from "node:module";
+import {PassThrough} from "node:stream";
+Object.defineProperty(process,"stdin",{value:Object.assign(new PassThrough(),{isTTY:true})});
+Object.defineProperty(process.stdout,"isTTY",{value:true});
+child.execFile = (cmd,[address],callback) => {
+  if(cmd !== "/usr/bin/open" || new URL(address).hostname !== "127.0.0.1") process.exit(1);
+  fetch(address).then(response => {
+    if(!response.ok) process.exit(1);
+    console.log("local page served");
+    callback(null);
+    process.kill(process.pid,"SIGINT");
+  });
+};
+syncBuiltinESMExports();
+JS
+NODE_OPTIONS="--import=./mock.mjs" termlatch < /dev/null | grep -F "local page served"
+termlatch uninstall
+[[ ! -L .local/bin/termlatch && ! -e .local/share/termlatch ]]
