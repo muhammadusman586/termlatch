@@ -90,16 +90,31 @@ function built(): Files {
   return new Map(paths.map((path) => [`/${path}`, readFileSync(join(dist, path))]));
 }
 
-export const test = base.extend<{ pair: Pair }, { local: string; site: Site }>({
+export function openLink(start: (show: (link: string) => void) => Mac["agent"]) {
+  const link = Promise.withResolvers<string>();
+  const agent = start(link.resolve);
+  void agent.done.then(() =>
+    link.reject(
+      new Error(`The link was refused or ended before it was shown (${agent.ending})`),
+    ),
+  );
+  return { agent, link: link.promise };
+}
+
+export const test = base.extend<
+  { pair: Pair; local: string },
+  { files: Files; site: Site }
+>({
   site: ["logic", { option: true, scope: "worker" }],
-  local: [
-    async ({ site }, use) => {
-      const { origin, stop } = await listen(site === "page" ? built() : await bundle());
-      await use(origin);
-      await stop();
-    },
+  files: [
+    async ({ site }, use) => use(site === "page" ? built() : await bundle()),
     { scope: "worker" },
   ],
+  local: async ({ files }, use) => {
+    const { origin, stop } = await listen(files);
+    await use(origin);
+    await stop();
+  },
   pair: async ({ local: origin, problems }, use) => {
     const home = mkdtempSync(join(tmpdir(), "termlatch-page-"));
     writeFileSync(join(home, ".bashrc"), 'cd "$HOME"\nPS1="ready>"\n');
@@ -107,25 +122,26 @@ export const test = base.extend<{ pair: Pair }, { local: string; site: Site }>({
     process.env = { ...env, SHELL: "/bin/bash", HOME: home };
     const agents: Mac["agent"][] = [];
     await use(async ({ code, mode, hold }, page) => {
-      const link = Promise.withResolvers<string>();
       const held = Promise.withResolvers<void>();
       const shells: Mac["shells"] = [];
-      const agent = startRtcTerminal(
-        origin,
-        link.resolve,
-        async (step, signal) => {
-          signal.addEventListener("abort", () => held.resolve());
-          if (step === hold) await held.promise;
-          return step === "mode" ? mode : (code ?? (await shownCode(page)));
-        },
-        (size) => {
-          const shell = startShell(size);
-          shells.push(shell);
-          return shell;
-        },
+      const { agent, link } = openLink((show) =>
+        startRtcTerminal(
+          origin,
+          show,
+          async (step, signal) => {
+            signal.addEventListener("abort", () => held.resolve());
+            if (step === hold) await held.promise;
+            return step === "mode" ? mode : (code ?? (await shownCode(page)));
+          },
+          (size) => {
+            const shell = startShell(size);
+            shells.push(shell);
+            return shell;
+          },
+        ),
       );
       agents.push(agent);
-      return { link: await link.promise, home, shells, agent, answer: held.resolve };
+      return { link: await link, home, shells, agent, answer: held.resolve };
     });
     for (const agent of agents) {
       agent.revoke();
