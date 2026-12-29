@@ -2,27 +2,161 @@ import { firstInvite, takeInvite } from "./invite.js";
 import "./no-eval.js";
 import "@xterm/xterm/css/xterm.css";
 import "./style.css";
-import { describe } from "./describe.js";
+import { createCord, type PortName } from "./cord.js";
+import { describe, type Scene } from "./describe.js";
 import { Session, type State } from "./session.js";
-import { createTerminal, type TerminalView } from "./terminal.js";
+import { createTerminal, loadFonts, type TerminalView, type Use } from "./terminal.js";
 import { webSocket } from "./websocket.js";
 
 const RESIZE_DELAY_MS = 100;
+const CONNECTING_DELAY_MS = 300;
+const NOTE_MS = 4000;
 
-const title = document.querySelector<HTMLElement>("#title")!;
-const detail = document.querySelector<HTMLElement>("#detail")!;
-const notice = document.querySelector<HTMLElement>("#notice")!;
-const container = document.querySelector<HTMLElement>("#terminal")!;
+const root = document.documentElement;
+const get = <T extends HTMLElement = HTMLElement>(id: string) =>
+  document.getElementById(id) as T;
+const wait = get("wait");
+const container = get("terminal");
+const lookButton = get<HTMLButtonElement>("look");
+const typeButton = get<HTMLButtonElement>("type");
+const askButton = get<HTMLButtonElement>("ask");
+const leaveButton = get<HTMLButtonElement>("leave");
+const mood = get("mood");
+const note = get("note");
+const status = get("status");
 
+const uses: Partial<Record<Scene, Use>> = {
+  typing: "type",
+  holding: "hold",
+  looking: "view",
+  ended: "done",
+  left: "done",
+  lost: "done",
+};
+const fonts = loadFonts();
+const cord = createCord({
+  app: document.querySelector<HTMLElement>(".app")!,
+  canvas: get<HTMLCanvasElement>("cord"),
+  grab: get("grab"),
+  ports: { wait: get("port-wait"), look: get("port-look"), type: get("port-type") },
+  onDrop: (port) => (port ? plug(port) : ask(true)),
+});
+
+let state: State | { name: "no-invite" } = { name: "connecting" };
+let holding = false;
 let session: Session | undefined;
 let terminal: TerminalView | undefined;
 let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+let connectingTimer: ReturnType<typeof setTimeout> | undefined;
+let noteTimer: ReturnType<typeof setTimeout> | undefined;
 
-function show(state: State | { name: "no-invite" }): void {
-  const text = describe(state);
-  title.textContent = text.title;
-  detail.textContent = text.detail;
-  document.title = `${text.title} - Termlatch`;
+const scene = () => describe(state, holding).scene;
+const looking = () => ["holding", "looking"].includes(scene());
+const asking = () => root.hasAttribute("data-asking");
+
+function spoken(): string {
+  const { title, text } = describe(state, holding);
+  return `${title.replace(/[^.]$/, "$&.")} ${text.join(" ")}`;
+}
+
+function show(): void {
+  clearTimeout(connectingTimer);
+  const { scene, title, text, mood: word } = describe(state, holding);
+  const use = uses[scene];
+  const done = use === "done";
+  root.dataset.scene = scene;
+  root.toggleAttribute("data-done", done);
+  document.title = `${spoken()} - Termlatch`;
+
+  wait.hidden = use !== undefined;
+  get("work").hidden = use === undefined;
+  get("headline").textContent = title;
+  get("text").replaceChildren(
+    ...text.map((line) =>
+      Object.assign(document.createElement("p"), { textContent: line }),
+    ),
+  );
+  get("card").hidden = scene === "connecting";
+  get("question").hidden = scene !== "waiting";
+  get("next").hidden = scene === "waiting";
+  const missing = scene === "missing";
+  get("next-title").textContent = missing ? "To open a terminal" : "To try again";
+  get("next-text").textContent = missing
+    ? "Run the command on your Mac, then open the link it prints."
+    : "Run the command again on your Mac, then open the new link.";
+
+  get("panel").hidden = !done;
+  get("panel-title").textContent = title;
+  get("panel-text").textContent = text.join(" ");
+  mood.textContent = word;
+  lookButton.disabled = typeButton.disabled = done;
+  lookButton.setAttribute("aria-pressed", String(looking()));
+  typeButton.setAttribute("aria-pressed", String(scene === "typing"));
+  typeButton.setAttribute("aria-disabled", String(scene === "looking"));
+  get("end").hidden = done;
+  get("port-wait").classList.toggle("shut", scene !== "waiting");
+  get("port-look").classList.toggle("shut", done);
+  get("port-type").classList.toggle("shut", done || scene === "looking");
+
+  hideNote();
+  ask(false);
+  status.textContent = spoken();
+  if (use) terminal?.use(use);
+  cord.show(scene);
+}
+
+function ask(on: boolean): void {
+  if (on === asking()) return;
+  const { mood: word } = describe(state, holding);
+  root.toggleAttribute("data-asking", on);
+  askButton.hidden = on;
+  get("asked").hidden = !on;
+  mood.textContent = on ? "This stops the shell" : word;
+  if (!on) return;
+  status.textContent = "Disconnect? This stops the shell.";
+  leaveButton.focus();
+}
+
+function stay(): void {
+  ask(false);
+  status.textContent = spoken();
+  if (scene() === "typing") terminal?.focus();
+  else askButton.focus();
+}
+
+function hideNote(): void {
+  clearTimeout(noteTimer);
+  note.hidden = true;
+  mood.classList.remove("nudge");
+}
+
+function refuse(): void {
+  hideNote();
+  note.textContent =
+    scene() === "looking"
+      ? "Your Mac allowed looking only. Run the command again to choose typing."
+      : "Nothing was sent. Plug into Type first.";
+  note.hidden = false;
+  status.textContent = note.textContent;
+  void mood.offsetWidth;
+  mood.classList.add("nudge");
+  noteTimer = setTimeout(() => {
+    hideNote();
+    status.textContent = spoken();
+  }, NOTE_MS);
+}
+
+function plug(port: PortName): void {
+  if (state.name !== "connected") return;
+  if (state.mode === "view") {
+    if (port === "type") refuse();
+    return;
+  }
+  const hold = port === "look";
+  if (hold !== holding) {
+    holding = hold;
+    show();
+  } else if (!hold) terminal?.focus();
 }
 
 function fit(): void {
@@ -32,37 +166,78 @@ function fit(): void {
 
 function start(invite: string): void {
   terminal?.dispose();
-  container.hidden = true;
-  notice.hidden = true;
-
   const view = createTerminal(container, (data) => session?.type(data));
   terminal = view;
+  state = { name: "connecting" };
+  connectingTimer = setTimeout(show, CONNECTING_DELAY_MS);
   session = new Session({
     connect: webSocket(`ws://${location.host}/terminal`),
     invite,
     screen: view,
-    onState: (state) => {
-      show(state);
-      const typing = state.name === "connected" && state.mode === "type";
-      if (state.name === "connected") {
-        container.hidden = false;
-        container.dataset.mode = state.mode;
+    onState: (next) => {
+      state = next;
+      holding = false;
+      show();
+      if (next.name !== "connected") return;
+      void fonts.then(() => {
+        if (terminal !== view) return;
         view.open();
-        if (typing) fit();
-      }
-      view.setTyping(typing);
+        fit();
+      });
     },
-    onGap: () => {
-      notice.textContent = "Too much output to keep, so a reload cannot bring it back.";
-      notice.hidden = false;
-    },
+    onGap: () => {},
   });
 }
 
-function begin(invite: string | undefined): void {
-  if (invite) start(invite);
-  else show({ name: "no-invite" });
-}
+lookButton.addEventListener("click", () => plug("look"));
+typeButton.addEventListener("click", () => plug("type"));
+askButton.addEventListener("click", () => ask(true));
+leaveButton.addEventListener("click", () => session?.leave());
+get("stay").addEventListener("click", stay);
+wait.addEventListener("scroll", () => cord.wake());
+
+addEventListener(
+  "keydown",
+  (event) => {
+    const { key, target } = event;
+    const stop = () => {
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    if (asking() && key === "Escape") {
+      stop();
+      return stay();
+    }
+    if (event.ctrlKey && event.shiftKey && key.toLowerCase() === "l") {
+      stop();
+      if (!lookButton.disabled) (asking() ? leaveButton : lookButton).focus();
+      return;
+    }
+    if (scene() === "typing" || !uses[scene()] || event.metaKey || event.altKey) return;
+    if (key === "PageUp" || key === "PageDown") {
+      stop();
+      return terminal?.scrollPages(key === "PageUp" ? -1 : 1);
+    }
+    const onButton = target instanceof Element && target.closest("button") !== null;
+    if (onButton && (key === " " || key === "Enter")) return;
+    if (looking() && (key.length === 1 || ["Enter", "Backspace"].includes(key))) {
+      stop();
+      refuse();
+    }
+  },
+  { capture: true },
+);
+
+addEventListener(
+  "paste",
+  (event) => {
+    if (!looking()) return;
+    event.preventDefault();
+    event.stopPropagation();
+    refuse();
+  },
+  { capture: true },
+);
 
 new ResizeObserver(() => {
   clearTimeout(resizeTimer);
@@ -74,4 +249,8 @@ addEventListener("hashchange", () => {
   if (invite && !session?.live) start(invite);
 });
 
-begin(firstInvite);
+if (firstInvite) start(firstInvite);
+else {
+  state = { name: "no-invite" };
+  show();
+}
