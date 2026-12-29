@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Termlatch: your Mac’s terminal, over here</title>
+    <meta
+      name="description"
+      content="Termlatch opens your Mac’s terminal in a browser on another device, connected directly between the two."
+    />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#c9b9fb" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#3a2569" />
+    <link
+      rel="preload"
+      href="/fonts/rounded-800.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <script src="/drawn.js"></script>
+    <link rel="stylesheet" href="/src/style.css" />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <a class="skip" href="#here">Skip to the terminal</a>
+    <canvas class="cord" aria-hidden="true"></canvas>
+    <main>
+      <section class="far">
+        <h1>
+          <span class="over">Your Mac is over</span> <span class="word">there</span>
+        </h1>
+        <p>
+          <b>Termlatch</b> opens its terminal in a browser on another device, connected
+          directly between the two.
+        </p>
+        <button class="big pull" type="button">Pull it over here</button>
+      </section>
+
+      <section id="here" class="here">
+        <h2>Its terminal <span>is here.</span></h2>
+        <div class="deck">
+          <span class="port"></span>
+          <div class="lip">
+            <b class="mood">Nothing plugged in</b><span>Pretend terminal</span>
+          </div>
+          <div class="glass">
+            <div class="shell">
+              <div class="log" role="log"></div>
+              <form>
+                <label for="line">~/code/harbor % </label>
+                <input
+                  id="line"
+                  autocomplete="off"
+                  autocapitalize="off"
+                  autocorrect="off"
+                  spellcheck="false"
+                  enterkeyhint="go"
+                />
+              </form>
+            </div>
+            <div class="keys" role="group" aria-label="Commands to try">
+              <button type="button" data-run="ls">ls</button>
+              <button type="button" data-run="git status">git status</button>
+              <button type="button" data-run="pnpm test">pnpm test</button>
+              <button type="button" data-run="help">help</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="hold">
+        <h2>You hold the other end.</h2>
+        <div class="slab">
+          <div class="lip"><b>The other device</b><span>Pretend</span></div>
+          <p>Type this on your Mac.</p>
+          <div class="caps" role="img" aria-label="The digits: 0 4 7 2">
+            <b>0</b><b>4</b><b>7</b><b>2</b>
+          </div>
+          <i class="port"></i>
+        </div>
+        <div class="panel">
+          <i class="port"></i>
+          <div class="lip"><b>On your Mac</b><span>Pretend</span></div>
+          <div class="wells">
+            <label for="code">Code:</label>
+            <input
+              id="code"
+              inputmode="numeric"
+              autocomplete="off"
+              maxlength="4"
+              aria-describedby="says"
+            />
+            <div aria-hidden="true"><b></b><b></b><b></b><b></b></div>
+          </div>
+          <div class="foot">
+            <p id="says" class="says" role="status"></p>
+            <div class="keys">
+              <button class="fill" type="button">Fill them in</button>
+            </div>
+          </div>
+        </div>
+        <p class="note">
+          Your Mac asks before anything opens. The other device shows four digits. You
+          type them on your Mac, which checks them. One try, then the link is finished.
+        </p>
+      </section>
+
+      <section class="modes" aria-labelledby="modes">
+        <h2 id="modes" class="unseen">Look, or type.</h2>
+        <p class="note">
+          You choose each time, on the Mac. Look only watches. Type runs commands as you.
+        </p>
+        <div class="words">
+          <button type="button" data-mode="look" aria-pressed="true">
+            Look<i class="port"></i>
+          </button>
+          <button type="button" data-mode="type" aria-pressed="false">
+            Type<i class="port"></i>
+          </button>
+        </div>
+        <div class="bar">
+          <form>
+            <label for="try">~/code/harbor % </label>
+            <input
+              id="try"
+              autocomplete="off"
+              autocapitalize="off"
+              autocorrect="off"
+              spellcheck="false"
+              enterkeyhint="go"
+            />
+            <span class="tag">Pretend terminal</span>
+          </form>
+          <output for="try"></output>
+          <div class="keys" role="group" aria-label="Commands to try">
+            <button type="button" data-type="ls">ls</button>
+            <button type="button" data-type="whoami">whoami</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="inside">
+        <div class="frame">
+          <canvas aria-hidden="true"></canvas>
+          <div class="core">
+            <h2><span>Two ends.</span> <span>No middle.</span></h2>
+            <p>
+              Your keys and the screen travel straight between the two devices, encrypted,
+              over WebRTC.
+            </p>
+            <p class="small">
+              A small server introduces the two devices. It can see when they met and
+              their network addresses, not the terminal. The page itself comes from a
+              server too, and whoever controls that server could change the page and take
+              over a session.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="out">
+        <div class="band">
+          <div class="lip"><b class="mood">Typing</b><span>Pretend terminal</span></div>
+          <p class="run">
+            <span>$ pnpm build</span><span class="count">418 of 900</span>
+          </p>
+          <i class="port"></i>
+        </div>
+        <div class="ground"></div>
+        <div class="stop">
+          <div>
+            <h2>Done? <span>Pull it out.</span></h2>
+            <p class="says" role="status">
+              Stop the command on your Mac and the other device is cut off.
+            </p>
+            <button class="big again" type="button" hidden>Run it again</button>
+          </div>
+          <button class="cap" type="button"><span>Ctrl</span> <span>C</span></button>
+        </div>
+      </section>
+
+      <section class="stands">
+        <h2>What works, <span>and what is still a plan.</span></h2>
+        <h3>Works in tests</h3>
+        <ul class="works">
+          <li>One command starts it.</li>
+          <li>You approve each time, on the Mac.</li>
+          <li>View or type.</li>
+          <li>Straight between the two devices, encrypted.</li>
+          <li>Stopping the command cuts it off.</li>
+        </ul>
+        <h3>Not tried yet</h3>
+        <ul class="plans">
+          <li>A real phone.</li>
+          <li>Two different networks.</li>
+        </ul>
+        <p>This is a personal project, made for one person’s own Mac.</p>
+      </section>
+
+      <section class="made">
+        <h2>What it is made of.</h2>
+        <p>A command on the Mac that starts a new shell.</p>
+        <i class="lane"></i>
+        <p>A page that draws the terminal.</p>
+        <i class="lane"></i>
+        <p>A WebRTC connection between them.</p>
+        <i class="lane"></i>
+        <div class="small">
+          <p>It is written in TypeScript, and the terminal in the browser is xterm.js.</p>
+          <a class="code" hidden>Read the code</a>
+        </div>
+      </section>
+
+      <section class="end">
+        <div>
+          <h2>Go on, <span>one more time.</span></h2>
+          <button class="big more" type="button">Pull it over here</button>
+        </div>
+        <i class="spiral"></i>
+      </section>
+    </main>
+    <footer>Termlatch. A personal project.</footer>
+    <div class="grab grab-over" aria-hidden="true"></div>
+    <div class="grab grab-modes" aria-hidden="true"></div>
+    <div class="grab grab-out" aria-hidden="true"></div>
+  </body>
+</html>
