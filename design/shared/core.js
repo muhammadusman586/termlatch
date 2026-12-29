@@ -20,6 +20,12 @@ const screens = [
   "ended",
   "left",
   "lost",
+  "reach",
+  "code",
+  "choose",
+  "failed",
+  "busy",
+  "revoked",
 ];
 const open = ["live", "held", "look"];
 const real = root.hasAttribute("data-real");
@@ -37,6 +43,12 @@ const spoken = {
   nolink: "The link is missing",
   held: "Looking only. Nothing you type is sent",
   left: "You disconnected",
+  reach: "Reaching your Mac",
+  code: "Type the four digits on your Mac",
+  choose: "The digits match. Your Mac is asking view or type",
+  failed: "It did not plug in. Run the command again on your Mac",
+  busy: "This link is taken by another device or tab",
+  revoked: "Your Mac pulled the plug. This screen was cleared",
 };
 const listeners = [];
 const clock = { wait: 281, lost: 48 };
@@ -97,7 +109,7 @@ export function go(next) {
 }
 
 function tick(step) {
-  if (screen === "wait") {
+  if (screen === "wait" && !real) {
     clock.wait = Math.max(0, clock.wait - step);
     show("wait-left", minutes(clock.wait));
     if (clock.wait === 0) go("ended");

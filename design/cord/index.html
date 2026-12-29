@@ -54,8 +54,43 @@
         </dl>
       </section>
 
-      <section class="wait" data-on="connecting wait denied refused nolink">
+      <section
+        class="wait"
+        data-on="connecting wait denied refused nolink reach code choose failed busy"
+      >
         <div class="words">
+          <div data-on="reach">
+            <h1>Reaching your Mac.</h1>
+            <p>Next, four digits appear here. You type them on your Mac.</p>
+            <p>
+              If this takes more than a few seconds, check that the command is still
+              running.
+            </p>
+          </div>
+          <div data-on="code">
+            <h1>Type this on your Mac.</h1>
+            <p>In the terminal window where you ran the command. Then press return.</p>
+          </div>
+          <div data-on="choose">
+            <h1>The digits match.</h1>
+            <p>
+              Answer view or type on your Mac. The terminal then opens here by itself.
+            </p>
+          </div>
+          <div data-on="failed">
+            <h1>It did not plug in.</h1>
+            <p>
+              Each link gets one try, and this one is over. No terminal was opened. Look
+              at the terminal on your Mac for the reason.
+            </p>
+          </div>
+          <div data-on="busy">
+            <h1>This link is taken.</h1>
+            <p>
+              Another device or tab opened it first, so this page gets no digits and no
+              terminal.
+            </p>
+          </div>
           <div data-on="connecting">
             <h1>Reaching your Mac.</h1>
             <p>
@@ -63,21 +98,13 @@
               running.
             </p>
           </div>
-          <div data-on="wait" data-when="now">
+          <div data-on="wait">
             <h1>Almost plugged in.</h1>
             <p>
               Answer in the terminal window where you ran the command. This page opens by
               itself.
             </p>
             <p>No answer within a minute counts as no.</p>
-          </div>
-          <div data-on="wait" data-when="later">
-            <h1>Almost plugged in.</h1>
-            <p>Your Mac wants to know if <b>iPhone, Safari</b> is you. Answer there.</p>
-            <p class="left">
-              <span><b data-bind="wait-left">4:41</b> until the link stops working</span>
-              <button type="button" data-do="start">Cancel</button>
-            </p>
           </div>
           <div data-on="denied">
             <h1>Your Mac said no.</h1>
@@ -101,15 +128,36 @@
             </p>
           </div>
         </div>
-        <div class="mac" data-on="wait denied refused nolink">
+        <div class="mac" data-on="wait denied refused nolink code choose failed busy">
           <span class="port" data-port="wait"></span>
+          <div class="digits" data-on="code">
+            <div class="caps" role="img" translate="no"></div>
+            <p>One try, within a minute. A wrong code ends this link.</p>
+          </div>
+          <div data-on="choose">
+            <p>Your Mac is asking</p>
+            <div>What may this page do?</div>
+            <div class="answers">
+              <span><kbd>view</kbd>watch only</span>
+              <span><kbd>type</kbd>run commands as you</span>
+              <span><kbd>return</kbd>no</span>
+            </div>
+          </div>
+          <div class="next" data-on="failed">
+            <p>To try again</p>
+            <div>Run the command again on your Mac, then open the new link.</div>
+          </div>
+          <div class="next" data-on="busy">
+            <p>On your Mac</p>
+            <div>
+              Press Ctrl+C, then run the command again. Never type digits you cannot see
+              on your own screen.
+            </div>
+          </div>
           <div data-on="wait">
             <p>Your Mac is asking</p>
-            <div data-on="wait" data-when="now">
+            <div>
               Allow access to a new shell? Enter view or type (default deny after 60s):
-            </div>
-            <div data-on="wait" data-when="later">
-              iPhone, Safari wants a new shell here.
             </div>
             <div class="answers">
               <button type="button" data-do="live">
@@ -134,7 +182,7 @@
         </div>
       </section>
 
-      <section class="work" data-on="live held look ended left lost">
+      <section class="work" data-on="live held look ended left lost revoked">
         <div class="deck">
           <div class="term"></div>
           <div class="gone" data-on="ended">
@@ -151,6 +199,15 @@
               <p>
                 That stopped the command too. Run it again on your Mac when you want back
                 in.
+              </p>
+            </div>
+          </div>
+          <div class="gone" data-on="revoked">
+            <div>
+              <h2>Your Mac pulled the plug.</h2>
+              <p>
+                The command was stopped there and this screen was cleared. Run it again on
+                your Mac for a new link.
               </p>
             </div>
           </div>
@@ -191,7 +248,7 @@
                 <span data-on="held look">Looking only</span>
                 <span data-on="ended">Shell ended</span>
                 <span data-on="left">Unplugged</span>
-                <span data-on="lost">Not connected</span>
+                <span data-on="lost revoked">Not connected</span>
               </span>
             </strong>
             <button type="button" class="jack" data-do="hold" data-mode="held look">
@@ -202,7 +259,8 @@
             </button>
             <div class="end" data-on="live held look">
               <button type="button" data-unasked data-do="ask">Disconnect</button>
-              <span data-asked hidden>
+              <span class="asked" data-asked hidden>
+                <b>This stops the shell on your Mac.</b>
                 <button type="button" class="big" data-do="leave">Disconnect</button>
                 <button type="button" data-do="stay">Stay</button>
               </span>

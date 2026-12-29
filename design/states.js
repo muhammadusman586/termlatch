@@ -1,5 +1,23 @@
 const groups = [
   [
+    "Next: pairing a phone",
+    [
+      ["reach", "Connecting", "The link is open and the page is reaching the Mac."],
+      ["code", "Four digits", "The owner types them on the Mac. The port is shut."],
+      ["choose", "Digits accepted", "The port opens. The Mac asks view or type."],
+      [
+        "pair-type",
+        "Connected, type",
+        "As before, without the key row, which comes later.",
+      ],
+      ["pair-look", "Connected, view", "The Mac allowed viewing only."],
+      ["failed", "Failed", "One general reason, because the page is not told more."],
+      ["busy", "Link already in use", "Somebody else's cord is in the port."],
+      ["revoked", "Stopped by the Mac", "The last screen is cleared."],
+      ["pair-asking", "Disconnect, are you sure?", "On a phone it is now a strip."],
+    ],
+  ],
+  [
     "Now: the page on the same Mac",
     [
       ["connecting", "Connecting", "For a moment, while the page reaches the command."],
@@ -46,10 +64,13 @@ const groups = [
     ],
   ],
   [
-    "Later: phone pairing and reconnecting",
+    "Later: start page and reconnecting",
     [
-      ["start", "Start page", "With the QR code and phone pairing, M1."],
-      ["wait-later", "Waiting for a phone", "The Mac names the device, M1."],
+      [
+        "start",
+        "Start page",
+        "An early idea. The QR code is now printed in the terminal.",
+      ],
       ["lost-later", "Reconnecting", "For 60 seconds the plug can go back in, M2."],
     ],
   ],
@@ -57,7 +78,9 @@ const groups = [
 const query = {
   asking: "screen=live&ask",
   note: "screen=look&note",
-  "wait-later": "screen=wait&when=later",
+  "pair-type": "screen=live&pair",
+  "pair-look": "screen=look&pair",
+  "pair-asking": "screen=live&ask&pair",
   "lost-later": "screen=lost&when=later",
 };
 const main = document.querySelector("main");

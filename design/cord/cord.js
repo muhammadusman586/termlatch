@@ -11,6 +11,7 @@ import {
   phone,
   root,
 } from "../shared/core.js";
+import "./pair.js";
 
 const app = one(".app");
 const canvas = one(".cord");
@@ -26,9 +27,11 @@ let plugged = true;
 let awake = 0;
 let running = false;
 
-const work = ["live", "held", "look", "ended", "left", "lost"];
-const done = ["ended", "left", "lost"];
-const lying = () => !held && (done.includes(current()) || current() === "denied");
+const work = ["live", "held", "look", "ended", "left", "lost", "revoked"];
+const done = ["ended", "left", "lost", "revoked"];
+const flat = [...done, "denied", "failed"];
+const lying = () => !held && flat.includes(current());
+const below = { wait: [58, 78], code: [74, 100], choose: [40, 50] };
 
 const slim = () => compact() || width <= 760;
 const up = () => (slim() && work.includes(current()) ? -1 : 1);
@@ -48,15 +51,15 @@ function port() {
 function free() {
   const screen = current();
   const low = phone ? 47 : 0;
-  if (screen === "wait") {
+  if (below[screen]) {
     const box = one('[data-port="wait"]').getBoundingClientRect();
     const base = app.getBoundingClientRect();
     return {
-      x: box.left + 17 - base.left - 6,
-      y: box.bottom - base.top + (slim() ? 58 : 78),
+      x: box.left + 17 - base.left - (screen === "choose" ? 0 : 6),
+      y: box.bottom - base.top + below[screen][slim() ? 0 : 1],
     };
   }
-  const beside = { ended: 0.62, left: 0.62, lost: 0.3 }[screen];
+  const beside = { ended: 0.62, left: 0.62, lost: 0.3, revoked: 0.44 }[screen];
   if (beside) {
     return slim()
       ? { x: width * (beside - 0.12), y: low + 32 }
@@ -66,6 +69,18 @@ function free() {
     connecting: [
       [0.6, 0.6],
       [0.66, 0.62],
+    ],
+    reach: [
+      [0.6, 0.7],
+      [0.66, 0.62],
+    ],
+    failed: [
+      [0.5, 0.9],
+      [0.66, 0.84],
+    ],
+    busy: [
+      [0.24, 0.86],
+      [0.42, 0.8],
     ],
     denied: [
       [0.5, 0.88],
@@ -102,8 +117,8 @@ function anchor() {
 
 function slack() {
   const screen = current();
-  if (["connecting", "wait"].includes(screen)) return 1.12;
-  if (screen === "denied") return 1.03;
+  if (["connecting", "reach", ...Object.keys(below)].includes(screen)) return 1.12;
+  if (["denied", "failed"].includes(screen)) return 1.03;
   if (screen === "start") return slim() ? 0.99 : 1.04;
   return 0.97;
 }
@@ -212,9 +227,16 @@ function curve() {
   return points;
 }
 
-function shade(depth) {
+function shade(depth, other) {
   const t = (depth + 1) / 2;
   const mix = (a, b) => Math.round(a + (b - a) * t);
+  if (other)
+    return [
+      `rgb(${mix(48, 74)},${mix(40, 62)},${mix(66, 98)})`,
+      `rgb(${mix(96, 150)},${mix(86, 138)},${mix(122, 178)})`,
+      `rgb(${mix(120, 190)},${mix(110, 180)},${mix(148, 214)})`,
+      `rgba(244,240,255,${(0.1 + t * 0.6).toFixed(2)})`,
+    ];
   return [
     `rgb(${mix(96, 168)},${mix(18, 34)},${mix(14, 8)})`,
     `rgb(${mix(164, 255)},${mix(38, 77)},${mix(22, 31)})`,
@@ -231,12 +253,10 @@ function sizes() {
   return busy ? { tube: 8.5, wide: 15, gap: 11.6 } : { tube: 13.5, wide: 30, gap: 18 };
 }
 
-function drawCord() {
+function drawCord(points, natural, turning, other) {
   const { tube, wide, gap } = sizes();
-  const points = curve();
   const long = points.at(-1).at;
-  const natural = rest * (count - 1);
-  const turns = Math.round(natural / slack() / gap);
+  const turns = Math.round(turning / gap);
   const samples = Math.min(5200, turns * 26);
   const radius = wide * Math.max(0.45, Math.min(1.15, natural / long));
   const plain = 62;
@@ -283,7 +303,7 @@ function drawCord() {
   pieces.sort((a, b) => spots[a + 1].z - spots[b + 1].z);
   for (const i of pieces) {
     const part = spots.slice(i, i + size + 1);
-    const colour = shade(part[1].z);
+    const colour = shade(part[1].z, other);
     const stroke = (style, thick, shift) => {
       pen.beginPath();
       part.forEach((p, k) =>
@@ -300,16 +320,40 @@ function drawCord() {
   }
 }
 
-function drawPlug() {
-  const end = rope[count - 1];
-  const tail = rope[count - 2];
+function stranger() {
+  const box = one('[data-port="wait"]').getBoundingClientRect();
+  const base = app.getBoundingClientRect();
+  const x = box.left + 17 - base.left;
+  const y = box.bottom - base.top + 25;
+  const drop = slim() ? 96 : 150;
+  const from = { x: width + 50, y: y + drop * 0.7 };
+  const points = [];
+  let at = 0;
+  for (let i = 0; i <= 80; i++) {
+    const t = i / 80;
+    const s = 1 - t;
+    const mix = (a, b, c, d) =>
+      s ** 3 * a + 3 * s * s * t * b + 3 * s * t * t * c + t ** 3 * d;
+    const spot = {
+      x: mix(from.x, x + (from.x - x) * 0.4, x, x),
+      y: mix(from.y, y + drop * 1.25, y + drop * 1.1, y),
+    };
+    const last = points.at(-1);
+    if (last) at += Math.hypot(spot.x - last.x, spot.y - last.y);
+    points.push({ ...spot, at });
+  }
+  drawCord(points, at, at, true);
+  drawPlug({ x, y }, { x, y: y + 20 }, true);
+}
+
+function drawPlug(end, tail, seated) {
   const scale = slim() ? 0.8 : 1;
   const lean = Math.atan2(tail.x - end.x, up() * (tail.y - end.y)) * 0.5;
   pen.save();
   pen.translate(end.x, end.y);
   pen.scale(scale, scale * (lying() ? 1 : up()));
-  const flat = lying();
-  pen.rotate(flat ? 1.5 : port() && !held ? 0 : -lean);
+  const down = lying();
+  pen.rotate(down ? 1.5 : seated || current() === "choose" ? 0 : -lean);
   const metal = pen.createLinearGradient(-8, 0, 8, 0);
   [
     [0, "#5b5564"],
@@ -333,7 +377,7 @@ function drawPlug() {
     pen.fillStyle = fill;
     pen.fill();
   };
-  if (!port() || held) {
+  if (!seated) {
     block(-6, -58, 12, 32, [7, 7, 1, 1], metal);
     block(-6, -48, 12, 2.5, 0, "#17101f");
     block(-6, -39, 12, 2.5, 0, "#17101f");
@@ -343,6 +387,9 @@ function drawPlug() {
   for (let i = 0; i < 4; i++) block(-15, -13 + i * 6, 30, 1.6, 0, "#00000066");
   block(-8.5, 14, 17, 13, [2, 2, 6, 6], shell);
   pen.restore();
+}
+
+function place(end) {
   grab.style.transform = `translate(${end.x}px, ${end.y}px)`;
 }
 
@@ -357,8 +404,12 @@ function draw() {
   }
   pen.setTransform(ratio, 0, 0, ratio, 0, 0);
   pen.clearRect(0, 0, width, height);
-  drawCord();
-  drawPlug();
+  if (current() === "busy") stranger();
+  const natural = rest * (count - 1);
+  const end = rope[count - 1];
+  drawCord(curve(), natural, natural / slack());
+  drawPlug(end, rope[count - 2], Boolean(port() && !held));
+  place(end);
 }
 
 function frame() {
