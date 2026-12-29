@@ -2,8 +2,10 @@ import { MAX_COLS, MAX_ROWS } from "@termlatch/protocol";
 import { FitAddon } from "@xterm/addon-fit";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { Terminal, type ITheme } from "@xterm/xterm";
+import { sequence, type Key } from "./keys.js";
 import { dark, narrow } from "./media.js";
 import type { Screen, Size } from "./session.js";
+import { createSticky } from "./sticky.js";
 
 export type Use = "type" | "hold" | "view" | "wait" | "done";
 
@@ -11,6 +13,8 @@ export type TerminalView = Screen & {
   open(): void;
   use(next: Use): void;
   focus(): void;
+  press(key: Key, again: boolean): boolean;
+  toggleControl(): void;
   fit(): Size | undefined;
   scrollPages(count: number): void;
   dispose(): void;
@@ -57,6 +61,7 @@ export async function loadFonts(): Promise<void> {
 export function createTerminal(
   parent: HTMLElement,
   onInput: (data: Uint8Array) => void,
+  onControl: (on: boolean) => void = () => {},
 ): TerminalView {
   const encoder = new TextEncoder();
   const fitAddon = new FitAddon();
@@ -84,7 +89,21 @@ export function createTerminal(
   terminal.onWriteParsed(() => use === "done" && showCursor());
   terminal.attachCustomKeyEventHandler(() => use === "type");
 
+  const { signal } = listeners;
+  let control = false;
+  const application = () => terminal.modes.applicationCursorKeysMode;
+  const send = (data: string) => terminal.input(data, true);
+  const sticky = createSticky({
+    parent,
+    field: () => terminal.textarea,
+    named: (key) => sequence(key, { control: true, application: application() }),
+    send,
+    onChange: onControl,
+    signal,
+  });
+
   function applyUse(): void {
+    sticky.set(false);
     terminal.options.disableStdin = ["view", "wait", "done"].includes(use);
     terminal.options.altClickMovesCursor = use === "type";
     terminal.options.theme = theme(use);
@@ -134,7 +153,6 @@ export function createTerminal(
     return event.type === "wheel" && terminal.buffer.active.type === "alternate";
   }
 
-  const { signal } = listeners;
   for (const type of ["mousedown", "mouseup", "mousemove", "wheel"]) {
     parent.addEventListener(
       type,
@@ -166,6 +184,13 @@ export function createTerminal(
       applyUse();
     },
     focus: () => terminal.focus(),
+    press: (key, again) => {
+      if (use !== "type") return false;
+      if (!again) control = sticky.take();
+      send(sequence(key, { control, application: application() }));
+      return true;
+    },
+    toggleControl: () => use === "type" && sticky.toggle(),
     fit: () => {
       if (use === "view") enlarge();
       if (use !== "type" && use !== "hold") return undefined;
@@ -178,6 +203,7 @@ export function createTerminal(
     },
     scrollPages: (count) => terminal.scrollPages(count),
     dispose: () => {
+      sticky.set(false);
       listeners.abort();
       terminal.dispose();
     },
