@@ -65,7 +65,14 @@ export function startMac(
   let approvalTimer: ReturnType<typeof setTimeout> | undefined;
   let ending: MacEnd | undefined;
   const timer = setTimeout(
-    () => finish(phase === "approving" ? "timeout" : "expired"),
+    () =>
+      finish(
+        phase === "approving"
+          ? "timeout"
+          : phase === "registering"
+            ? "failed"
+            : "expired",
+      ),
     300000,
   );
 

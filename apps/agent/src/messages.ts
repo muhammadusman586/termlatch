@@ -31,6 +31,6 @@ export const endings = {
   revoked: ["", "Revoked. The phone is cut off and its shell has stopped.", again],
   disconnected: ["", "The phone disconnected. Its shell has stopped.", again],
   ended: ["", "The shell has ended.", again],
-  expired: ["", again],
-  failed: ["", again],
+  expired: ["", "The link expired after five minutes.", again],
+  failed: ["", "The connection failed.", again],
 } satisfies Record<MacEnd | "ended", string[]>;
