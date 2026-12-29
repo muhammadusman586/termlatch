@@ -12,10 +12,23 @@ import { frame, makeLink, hash, open, seal, nonce } from "./wire.ts";
 import { fingerprint, matches, loopbackSdp } from "./dtls.ts";
 import { approve, readPrompt, type Prompt } from "./approval.ts";
 
+export type { Prompt };
+
+type Frame = string | Uint8Array;
+type Attach = (
+  mode: Mode,
+  channel: {
+    send(frame: Frame): void;
+    close(): void;
+    signal: AbortSignal;
+  },
+) => (frame: Frame) => void;
+
 export function startMac(
   origin: string,
   showLink: (link: string) => void,
   prompt: Prompt = readPrompt,
+  attach?: Attach,
 ) {
   if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || new URL(origin).origin !== origin)
     throw new Error("Local origin required");
@@ -38,16 +51,20 @@ export function startMac(
     | "reserved"
     | "ready"
     | "approving"
+    | "terminal"
     | "approved" = "registering";
+  let forward: ReturnType<Attach> | undefined;
   let pc: PeerConnection | undefined;
   let channel: DataChannel | undefined;
   let approvedMode: Mode | undefined;
   let result: Mode | undefined;
+  let approvalDeadline = 0;
   let approvalTimer: ReturnType<typeof setTimeout> | undefined;
   const timer = setTimeout(stop, 300000);
 
   function stop() {
     if (signal.aborted) return;
+    forward = undefined;
     controller.abort();
     clearTimeout(timer);
     clearTimeout(approvalTimer);
@@ -71,18 +88,45 @@ export function startMac(
       throw new Error("Channel unavailable");
   }
 
-  async function receive(data: unknown, b: string, expected: string) {
+  function transmit(frame: Frame) {
+    if (signal.aborted) return;
+    try {
+      if (!channel?.isOpen() || channel.bufferedAmount() > 512 * 1024) return stop();
+      if (typeof frame === "string") channel.sendMessage(frame);
+      else
+        channel.sendMessageBinary(
+          Buffer.from(frame.buffer, frame.byteOffset, frame.byteLength),
+        );
+    } catch {
+      stop();
+    }
+  }
+
+  async function receive(data: Frame | ArrayBuffer, b: string, expected: string) {
+    if (signal.aborted) return;
+    if (phase === "terminal") {
+      if (!forward || !channel?.isOpen() || pc?.state() !== "connected") return stop();
+      return forward(data instanceof ArrayBuffer ? new Uint8Array(data) : data);
+    }
     if (!connected()) return stop();
     const msg = readCheck(data);
     if (phase === "approved" && msg?.t === "confirmed") {
+      if (Date.now() >= approvalDeadline) return stop();
       result = approvedMode;
-      return stop();
+      if (!attach || !approvedMode) return stop();
+      phase = "terminal";
+      clearTimeout(timer);
+      clearTimeout(approvalTimer);
+      ws.close();
+      forward = attach(approvedMode, { send: transmit, close: stop, signal });
+      return;
     }
     if (phase !== "ready" || msg?.t !== "ready" || msg.a !== a || msg.b !== b || !pc)
       return stop();
     const actual = pc.remoteFingerprint();
     if (!matches(expected, actual.algorithm, actual.value)) return stop();
     phase = "approving";
+    approvalDeadline = Date.now() + 60000;
     approvalTimer = setTimeout(stop, 60000);
     const mode = await approve(
       prompt,
@@ -92,7 +136,6 @@ export function startMac(
       connected,
     );
     if (!mode || !connected() || phase !== "approving") return stop();
-    clearTimeout(approvalTimer);
     key.fill(0);
     approvedMode = mode;
     phase = "approved";
@@ -184,9 +227,13 @@ export function startMac(
     reserve(offer.sdp, offer.b, expected);
   }
 
-  ws.once("error", stop);
-  ws.once("close", stop);
+  function signallingEnded() {
+    if (phase !== "terminal") stop();
+  }
+  ws.once("error", signallingEnded);
+  ws.once("close", signallingEnded);
   ws.on("message", (raw, binary) => {
+    if (phase === "terminal") return;
     if (binary) return stop();
     void handle(raw.toString()).catch(stop);
   });
